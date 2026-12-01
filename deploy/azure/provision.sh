@@ -32,11 +32,11 @@ az network vnet create -g "$RG" -n giridih-vnet --address-prefixes 10.42.0.0/24 
     --subnet-name app --subnet-prefixes 10.42.0.0/27 -o none
 az network nsg create -g "$RG" -n giridih-nsg -o none
 az network nsg rule create -g "$RG" --nsg-name giridih-nsg -n allow-web \
-    --priority 90 --direction Inbound --access Allow --protocol Tcp \
+    --priority 100 --direction Inbound --access Allow --protocol Tcp \
     --source-address-prefixes Internet --destination-address-prefixes '*' \
     --destination-port-ranges 80 443 -o none
 az network nsg rule create -g "$RG" --nsg-name giridih-nsg -n deny-all-inbound \
-    --priority 100 --direction Inbound --access Deny --protocol '*' \
+    --priority 200 --direction Inbound --access Deny --protocol '*' \
     --source-address-prefixes '*' --destination-address-prefixes '*' \
     --destination-port-ranges '*' -o none
 az network vnet subnet update -g "$RG" --vnet-name giridih-vnet -n app \
