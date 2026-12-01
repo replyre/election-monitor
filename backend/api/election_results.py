@@ -37,7 +37,7 @@ def candidate_results(ac_id: int, election_label: str) -> dict | None:
     Returns None when the election does not exist in this AC.
     """
     election = query_one(
-        "SELECT e.election_id, e.label, e.type, e.year, "
+        "SELECT e.election_id, e.label, e.type, e.year, e.event_id, e.segment_of_pc_id, "
         "EXISTS (SELECT 1 FROM result_booth r WHERE r.election_id = e.election_id) "
         "  AS has_booths "
         "FROM election e WHERE e.ac_id = %s AND e.label = %s",
@@ -60,9 +60,10 @@ def candidate_results(ac_id: int, election_label: str) -> dict | None:
         "       p.abbr AS party, p.name_en AS party_name, p.name_hi AS party_name_hi,"
         "       c.is_winner, evm.votes AS evm_votes, pt.value AS postal_votes,"
         "       pub.value AS published_votes, pub.source,"
-        "       COALESCE(led.booths, 0) AS booths_led "
+        "       COALESCE(led.booths, 0) AS booths_led, pcc.votes_published AS pc_votes "
         "FROM candidate c "
         "LEFT JOIN party p ON p.party_id = c.party_id "
+        "LEFT JOIN pc_candidate pcc ON pcc.pc_candidate_id = c.pc_candidate_id "
         "LEFT JOIN evm ON evm.candidate_id = c.candidate_id "
         "LEFT JOIN result_ac_total pt ON pt.candidate_id = c.candidate_id AND pt.metric = 'postal' "
         "LEFT JOIN result_ac_total pub ON pub.candidate_id = c.candidate_id AND pub.metric = 'votes' "
@@ -72,6 +73,15 @@ def candidate_results(ac_id: int, election_label: str) -> dict | None:
     )
 
     has_booths = election["has_booths"]
+    # An LS segment counts one assembly segment's booths; the seat is decided
+    # over the whole PC, so the winner and the deposit rule use the PC totals.
+    segment = election["type"] == "LS"
+    pc_total = None
+    if segment and election["segment_of_pc_id"] is not None:
+        pc_total = query_one(
+            "SELECT SUM(votes_published)::INT AS total FROM pc_candidate "
+            "WHERE pc_id = %s AND event_id = %s",
+            (election["segment_of_pc_id"], election["event_id"]))["total"]
     nota = None
     candidates: list[dict] = []
     for r in rows:
@@ -100,12 +110,20 @@ def candidate_results(ac_id: int, election_label: str) -> dict | None:
     for rank, r in enumerate(candidates, 1):
         r["rank"] = rank
         r["share_pct"] = round(100 * r["votes"] / valid, 2) if valid else None
-        elected = r["is_winner"] or (rank == 1 and len(candidates) > 1)
+        pc_votes = r.pop("pc_votes")
+        if segment:
+            elected = r["is_winner"]
+            r["deposit_forfeited"] = (
+                None if not pc_total or pc_votes is None
+                else (not elected and 6 * pc_votes <= pc_total)
+            )
+        else:
+            elected = r["is_winner"] or (rank == 1 and len(candidates) > 1)
+            r["deposit_forfeited"] = (
+                None if not polled_by_candidates
+                else (not elected and 6 * r["votes"] <= polled_by_candidates)
+            )
         r["is_winner"] = elected
-        r["deposit_forfeited"] = (
-            None if not polled_by_candidates
-            else (not elected and 6 * r["votes"] <= polled_by_candidates)
-        )
         r["behind_winner"] = None if winner_votes is None else winner_votes - r["votes"]
         if not has_booths:
             r["booths_led"] = None
@@ -124,12 +142,21 @@ def candidate_results(ac_id: int, election_label: str) -> dict | None:
         "nota": nota,
         "sources": election_sources(ac_id).get(election["label"], []),
         "deposit_rule": DEPOSIT_RULE,
-        "notes": _notes(has_booths, candidates),
+        "notes": _notes(has_booths, candidates, segment, pc_total is not None),
     }
 
 
-def _notes(has_booths: bool, candidates: list[dict]) -> list[str]:
+def _notes(has_booths: bool, candidates: list[dict], segment: bool = False,
+           pc_loaded: bool = False) -> list[str]:
     notes = []
+    if segment:
+        notes.append("Lok Sabha: these are the votes cast in this assembly segment only, not "
+                     "the seat result. Elected and deposit are decided over the whole "
+                     "parliamentary constituency (EVM votes of all six segments, from their "
+                     "Form 20s)." if pc_loaded else
+                     "Lok Sabha: these are the votes cast in this assembly segment only, not "
+                     "the seat result. The whole-constituency result is not loaded, so "
+                     "elected and deposit are not shown.")
     if has_booths:
         notes.append("Votes are the Form 20 'Total Votes Polled' row: EVM votes counted at "
                      "polling stations plus postal ballots, which Form 20 reports only for "

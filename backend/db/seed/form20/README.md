@@ -21,3 +21,14 @@ Parties: `candidate_parties.csv` (every candidate, IndiaVotes from ECI; small pa
 name). After changing it, run `python scripts/build_form20_seeds.py` to rewrite `ac_totals.csv`.
 
 Silli LS-2024 is not linked to booths: its numbering differs from VS-2024 by one added station.
+
+## Whole-PC Lok Sabha results
+
+An LS workbook above is one assembly segment, so its leader is not the seat's winner (Dumri and
+Tundi led for other candidates than Giridih PC elected). `pc_segments/ac<NN>_ls2024_form20.xlsx`
+holds the Form 20 of every other segment of Kodarma (5), Giridih (6) and Ranchi (8) PCs, from
+`ceo.jharkhand.gov.in/AllForm20LS2024/<ac>.pdf`. `python scripts/build_pc_results.py` checks all
+six segments of each PC and sums their EVM votes into `pc_ls2024_results.csv`;
+`python -m ingest.load_pc_results` loads it into `pc_candidate` and sets the segments'
+`candidate.is_winner` from it. Postal ballots are PC-wide and printed in no segment Form 20, so
+these totals are EVM only.

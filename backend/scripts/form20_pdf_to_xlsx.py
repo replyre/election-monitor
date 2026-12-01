@@ -160,7 +160,9 @@ def convert(pdf: Path, out: Path) -> int:
             ws = wb.create_sheet(f"Page_{i}")
             for row in rows:
                 if _postal_note(row) is None:
-                    polled = next((r for r in rows if (r[0] or "").lower() == "total votes polled"), None)
+                    # Jamua LS-2024 prints "Total Votes Polled" on the next page.
+                    polled = next((r for r in rows if (r[0] or "").lower()
+                                   in ("total votes polled", "total evm votes")), None)
                     width = sum(1 for c in (polled or [])[1:] if c is not None)
                     row = [row[0], None, *["0"] * width]
                 ws.append(row)

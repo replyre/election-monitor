@@ -109,6 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     run([py, "-m", "ingest.modelled_overlay", "--ac", str(args.ac), "--cleanup-only"],
         "remove modelled LS segment")
     run([py, "-m", "ingest.load_form20_tables", "--all-seed"], "form20 (all seed workbooks)")
+    run([py, "-m", "ingest.load_pc_results"], "lok sabha whole-PC results and winners")
     run([py, "-m", "ingest.load_ps_list"], "polling-station list 2024")
     for ac in (32, 31):
         run([py, "-m", "ingest.load_csv", "demography",

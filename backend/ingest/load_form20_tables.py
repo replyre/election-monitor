@@ -283,11 +283,15 @@ def load_table(path: Path, ac_number: int, election: str, dry_run: bool = False,
         nota_id = nota_candidate_id(scope.election_id, scope.ac_id, cur)
         load(doc, scope.election_id, scope.ac_id, candidate_ids, nota_id, replace=True, cur=cur)
 
-        # Declared result: winner flag and votes polled.
-        totals = table.published_votes()
-        winner = max(totals, key=totals.get)
-        cur.execute("UPDATE candidate SET is_winner = (candidate_id = %s) WHERE election_id = %s",
-                    (seeded[form20_tables.name_key(winner)]["candidate_id"], scope.election_id))
+        # Declared result: winner flag and votes polled. An LS segment's leader
+        # is not the PC's winner; ingest.load_pc_results sets that flag.
+        if not scope.label.startswith("LS-"):
+            totals = table.published_votes()
+            winner = max(totals, key=totals.get)
+            cur.execute("UPDATE candidate SET is_winner = (candidate_id = %s) "
+                        "WHERE election_id = %s",
+                        (seeded[form20_tables.name_key(winner)]["candidate_id"],
+                         scope.election_id))
         cur.execute("UPDATE election SET votes_polled_published = %s WHERE election_id = %s",
                     (table.polled.total, scope.election_id))
 
