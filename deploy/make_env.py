@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write deploy/env/{api,jobs,cloudflared}.env from a source .env, printing no values.
+"""Write deploy/env/{api,jobs,pulse,site}.env from a source .env, printing no values.
 
     python3 deploy/make_env.py ../giridih-monitor/.env [--hostname app.example.com]
 
@@ -8,8 +8,9 @@ The API connects as giridih_app (0032), the field service as pulse_app and
 pulse_core_ro (0035), each with a generated password that the deploy's
 migration step sets, so they always match. A fresh JWT_SECRET is generated
 unless --keep-jwt is given; a new one signs every admin out. TELEGRAM_* in the
-source produce pulse.env, TUNNEL_TOKEN produces cloudflared.env, and
-BOOTSTRAP_ADMIN_EMAILS (required) seeds the admin allow-list.
+source produce pulse.env. ADMIN_USERNAME and ADMIN_PASSWORD (required) become
+the one admin account: only the bcrypt hash is written, to jobs.env, and the
+deploy turns it into the account. --hostname produces site.env for Caddy.
 """
 
 from __future__ import annotations
@@ -45,7 +46,9 @@ def write(path: Path, values: dict[str, str]) -> None:
     path.parent.mkdir(mode=0o700, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.writelines(f"{k}={v}\n" for k, v in values.items())
+        # docker compose interpolates $ in env files unless the value is single-quoted
+        # (a bcrypt hash is full of them); the same quoting is harmless elsewhere.
+        fh.writelines(f"{k}='{v}'\n" if "$" in v else f"{k}={v}\n" for k, v in values.items())
     print(f"wrote {path.name} ({', '.join(values)})")
 
 
@@ -75,7 +78,7 @@ def main() -> int:
     args = ap.parse_args()
 
     src = parse(args.source)
-    for key in ("DATABASE_URL", "BOOTSTRAP_ADMIN_EMAILS"):
+    for key in ("DATABASE_URL", "ADMIN_USERNAME", "ADMIN_PASSWORD"):
         if not src.get(key):
             sys.exit(f"{key} is missing from {args.source}")
 
@@ -84,7 +87,15 @@ def main() -> int:
     passwords = {role: secrets.token_urlsafe(32) for role in ("giridih_app", "pulse_app", "pulse_core_ro")}
     role_url = {role: with_sslmode(as_role(src["DATABASE_URL"], role, pw)) for role, pw in passwords.items()}
     public = f"https://{args.hostname}" if args.hostname else "http://127.0.0.1:8080"
-    admin_url = src.get("ADMIN_URL") or (f"https://admin.{args.hostname}" if args.hostname else "")
+    origins = [public] + ([f"https://www.{args.hostname}"] if args.hostname else [])
+    try:
+        import bcrypt
+    except ImportError:
+        sys.exit("pip install bcrypt (needed to hash ADMIN_PASSWORD)")
+    password = src["ADMIN_PASSWORD"]
+    if len(password.encode()) > 72:
+        sys.exit("ADMIN_PASSWORD is longer than bcrypt's 72 bytes")
+    admin_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=12)).decode()
 
     common = {"TZ": "Asia/Kolkata", "LOG_LEVEL": src.get("LOG_LEVEL", "INFO")}
     write(args.out / "api.env", {
@@ -97,10 +108,7 @@ def main() -> int:
         "JWT_SECRET": jwt,
         "JWT_ALGORITHM": "HS256",
         "JWT_TTL_MINUTES": src.get("JWT_TTL_MINUTES", "720"),
-        "API_CORS_ORIGINS": ",".join(o for o in (public, admin_url) if o),
-        "ADMIN_URL": admin_url,
-        "CF_ACCESS_TEAM_DOMAIN": src.get("CF_ACCESS_TEAM_DOMAIN", ""),
-        "CF_ACCESS_AUD": src.get("CF_ACCESS_AUD", ""),
+        "API_CORS_ORIGINS": ",".join(origins),
     })
     write(args.out / "jobs.env", {
         **common,
@@ -108,7 +116,8 @@ def main() -> int:
         "DATABASE_URL": db_url,
         "DB_POOL_MIN": "0",
         "DB_POOL_MAX": "2",
-        "BOOTSTRAP_ADMIN_EMAILS": src["BOOTSTRAP_ADMIN_EMAILS"],
+        "ADMIN_USERNAME": src["ADMIN_USERNAME"],
+        "ADMIN_PASSWORD_HASH": admin_hash,
         "API_DB_PASSWORD": passwords["giridih_app"],
         "PULSE_DB_PASSWORD": passwords["pulse_app"],
         "PULSE_CORE_RO_PASSWORD": passwords["pulse_core_ro"],
@@ -135,8 +144,8 @@ def main() -> int:
         })
     else:
         print("no TELEGRAM_* settings in the source: pulse.env not written (field service off)")
-    if src.get("TUNNEL_TOKEN"):
-        write(args.out / "cloudflared.env", {"TUNNEL_TOKEN": src["TUNNEL_TOKEN"]})
+    if args.hostname:
+        write(args.out / "site.env", {"SITE_HOST": args.hostname})
     return 0
 
 

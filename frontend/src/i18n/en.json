@@ -29,6 +29,8 @@
     "directory": "Panchayat directory",
     "groupPolitics": "Politics & news",
     "groupAnalysis": "Analysis",
+    "groupData": "Data status",
+    "dataStatus": "Data status",
     "groupAdmin": "Admin",
     "menu": "Menu",
     "field": "Field team"
@@ -517,17 +519,13 @@
     "noResult": "No booth results are placed in this area yet: the polling-station list, which puts each booth in its panchayat or ward, is not loaded.",
     "contextNotCause": "Shown side by side as context. Coverage near a poll does not show that a story changed a vote."
   },
-  "access": {
-    "deniedTitle": "No admin access",
-    "useAnotherEmail": "Sign in with another email"
-  },
-  "admins": {
-    "explain": "These emails can open the admin address and change data. Cloudflare checks each email with a one-time code; nobody else can sign in.",
-    "email": "Email",
-    "name": "Name",
-    "lastSignIn": "Last sign-in",
-    "remove": "Remove",
-    "add": "Add admin",
-    "confirmRemove": "Remove admin access for {{email}}?"
+  "adminLogin": {
+    "title": "Admin sign-in",
+    "explain": "Sign in to add, edit or delete data. Everyone else can read the site without signing in.",
+    "username": "Username",
+    "password": "Password",
+    "submit": "Sign in",
+    "signingIn": "Signing in…",
+    "back": "Back to the site"
   }
 }

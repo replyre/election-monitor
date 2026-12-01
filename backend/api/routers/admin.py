@@ -8,14 +8,14 @@ from datetime import date
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from api.deps import AdminUser, CurrentAC
+from api.deps import AdminUser, CurrentAC, CurrentUser
 from common.db import execute, query, query_one
 
 router = APIRouter(prefix="/acs/{ac_number}/admin", tags=["admin"])
 
 
 @router.get("/review-queue")
-def review_queue(user: AdminUser, ac: CurrentAC, kind: str | None = None,
+def review_queue(user: CurrentUser, ac: CurrentAC, kind: str | None = None,
                  status_filter: str = Query("open", alias="status"),
                  limit: int = Query(100, ge=1, le=500)) -> dict:
     clauses, params = ["status = %s"], [ac.ac_id, status_filter]
@@ -91,7 +91,7 @@ def fix_crosswalk(body: CrosswalkFix, user: AdminUser, ac: CurrentAC) -> dict:
 
 
 @router.get("/crosswalk")
-def crosswalk_status(user: AdminUser, ac: CurrentAC,
+def crosswalk_status(user: CurrentUser, ac: CurrentAC,
                      election_label: str | None = None) -> dict:
     """Crosswalk health for this AC.
 
@@ -133,7 +133,7 @@ class SurnameEntry(BaseModel):
 
 
 @router.get("/surnames")
-def list_surnames(user: AdminUser, ac: CurrentAC, q: str | None = None) -> dict:
+def list_surnames(user: CurrentUser, ac: CurrentAC, q: str | None = None) -> dict:
     """The surname dictionary is deliberately global: a surname maps to a
     community the same way in every constituency, and splitting it per AC would
     multiply the maintenance for no gain. `ac` is taken because the route lives
@@ -163,7 +163,7 @@ def upsert_surname(body: SurnameEntry, user: AdminUser, ac: CurrentAC) -> dict:
 
 
 @router.get("/usage")
-def usage(user: AdminUser, ac: CurrentAC, days: int = Query(30, ge=1, le=180)) -> dict:
+def usage(user: CurrentUser, ac: CurrentAC, days: int = Query(30, ge=1, le=180)) -> dict:
     """Token spend is per user and per month, not per constituency - the budget
     is global and so is the cap. `ac` is taken for route consistency only."""
     """Token spend - the number the monthly cap is enforced against."""
@@ -198,7 +198,7 @@ def usage(user: AdminUser, ac: CurrentAC, days: int = Query(30, ge=1, le=180)) -
 
 
 @router.get("/jobs")
-def jobs(user: AdminUser, ac: CurrentAC, limit: int = Query(50, ge=1, le=200)) -> dict:
+def jobs(user: CurrentUser, ac: CurrentAC, limit: int = Query(50, ge=1, le=200)) -> dict:
     return {
         "recent": query(
             "SELECT id, job, started, finished, status, meta, LEFT(log, 2000) AS log "
@@ -214,7 +214,7 @@ def jobs(user: AdminUser, ac: CurrentAC, limit: int = Query(50, ge=1, le=200)) -
 
 
 @router.get("/sources")
-def sources(user: AdminUser, ac: CurrentAC) -> dict:
+def sources(user: CurrentUser, ac: CurrentAC) -> dict:
     return {"rows": query(
         "SELECT doc_id, kind, filename, sha256, pages, ocr_pages, parse_status, "
         "fetched_at, parsed_at, status_changed_at, status_changed_by, "

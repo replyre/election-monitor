@@ -112,3 +112,15 @@ def test_census_recency_decays():
     assert census_recency(2026, 2026) == pytest.approx(1.0)
     assert census_recency(None, 2026) == 0.0
     assert census_recency(1991, 2026) == 0.0
+
+
+def test_the_panchayat_rollup_is_refreshed_with_the_estimates_it_is_built_from():
+    """mv_local_caste_vote reads caste_estimate. It was in no refresh list, so after the estimates
+    were computed the local-caste page stayed empty: it is in the daily refresh and the estimate job."""
+    import inspect
+
+    from analytics import caste_estimate
+    from analytics.refresh import VIEWS
+
+    assert "mv_local_caste_vote" in VIEWS
+    assert "mv_local_caste_vote" in inspect.getsource(caste_estimate.main)

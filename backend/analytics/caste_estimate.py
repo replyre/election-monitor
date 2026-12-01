@@ -453,6 +453,9 @@ def main(argv: list[str] | None = None) -> int:
         if stats["low_confidence"]:
             log.warning("%d booth(s) below confidence %.1f will render greyed in the UI",
                         stats["low_confidence"], LOW_CONFIDENCE)
+        # The panchayat roll-up is built from these estimates: bring it up to date now.
+        from analytics.refresh import refresh_all
+        refresh_all(["mv_local_caste_vote"])
     return 0
 
 

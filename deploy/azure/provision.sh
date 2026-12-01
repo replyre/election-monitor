@@ -27,10 +27,14 @@ step() { echo "== $*"; }
 step "resource group $RG ($LOCATION)"
 az group create -n "$RG" -l "$LOCATION" --tags app=election-monitor -o none
 
-step "network: subnet with a storage service endpoint, NSG denying all inbound"
+step "network: subnet with a storage service endpoint, NSG allowing only web traffic (80, 443)"
 az network vnet create -g "$RG" -n giridih-vnet --address-prefixes 10.42.0.0/24 \
     --subnet-name app --subnet-prefixes 10.42.0.0/27 -o none
 az network nsg create -g "$RG" -n giridih-nsg -o none
+az network nsg rule create -g "$RG" --nsg-name giridih-nsg -n allow-web \
+    --priority 90 --direction Inbound --access Allow --protocol Tcp \
+    --source-address-prefixes Internet --destination-address-prefixes '*' \
+    --destination-port-ranges 80 443 -o none
 az network nsg rule create -g "$RG" --nsg-name giridih-nsg -n deny-all-inbound \
     --priority 100 --direction Inbound --access Deny --protocol '*' \
     --source-address-prefixes '*' --destination-address-prefixes '*' \

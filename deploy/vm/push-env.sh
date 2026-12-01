@@ -12,8 +12,8 @@ for f in api jobs; do
     [[ -f "$ENV_DIR/$f.env" ]] || { echo "missing $ENV_DIR/$f.env"; exit 1; }
     args+=("ENV_$(echo "$f" | tr a-z A-Z)=$(b64 "$ENV_DIR/$f.env")")
 done
-# Optional until a domain and tunnel exist / backups are configured.
-[[ -f "$ENV_DIR/cloudflared.env" ]] && args+=("ENV_CLOUDFLARED=$(b64 "$ENV_DIR/cloudflared.env")")
+# Optional until the domain is set / backups are configured.
+[[ -f "$ENV_DIR/site.env" ]] && args+=("ENV_SITE=$(b64 "$ENV_DIR/site.env")")
 [[ -f "$ENV_DIR/pulse.env" ]] && args+=("ENV_PULSE=$(b64 "$ENV_DIR/pulse.env")")
 [[ -f "$ENV_DIR/backup.conf" ]] && args+=("ENV_BACKUP=$(b64 "$ENV_DIR/backup.conf")")
 
@@ -22,7 +22,7 @@ umask 077
 install -d -m 0700 /opt/giridih/env
 w() { [ -n "$2" ] && printf %s "$2" | base64 -d > "/opt/giridih/env/$1" && chmod 600 "/opt/giridih/env/$1" && echo "wrote $1"; }
 w api.env "$ENV_API"; w jobs.env "$ENV_JOBS"
-w cloudflared.env "${ENV_CLOUDFLARED:-}" || true
+w site.env "${ENV_SITE:-}" || true
 w pulse.env "${ENV_PULSE:-}" || true
 w backup.conf "${ENV_BACKUP:-}" || true'
 

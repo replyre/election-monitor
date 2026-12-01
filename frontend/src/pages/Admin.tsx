@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next'
 
 import StatTile from '../components/StatTile'
 import { Empty, ErrorState, Loading } from '../components/States'
-import AdminEmails from '../components/AdminEmails'
 import DataHealthStrip, { type DataHealth } from '../components/DataHealth'
 import { api } from '../lib/api'
 import { dateShort, num } from '../lib/format'
@@ -29,9 +28,10 @@ interface Jobs {
 // commands belong on an admin screen, not above a strategist's margin chart -
 // and this route is already admin-only in App.tsx, so a non-admin never
 // reaches a command at all.
-const TABS = ['data', 'review', 'usage', 'jobs', 'admins'] as const
+const TABS = ['data', 'review', 'usage', 'jobs'] as const
 
-export default function Admin({ ac, selfId }: { ac: AcState; selfId?: number }) {
+/** `readOnly` is the public copy: the same data, without the buttons that change it. */
+export default function Admin({ ac, readOnly = false }: { ac: AcState; readOnly?: boolean }) {
   const { t, i18n } = useTranslation()
   const [tab, setTab] = useState<(typeof TABS)[number]>('data')
   const client = useQueryClient()
@@ -70,7 +70,7 @@ export default function Admin({ ac, selfId }: { ac: AcState; selfId?: number }) 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-lg font-semibold">{t('nav.admin')}</h1>
+        <h1 className="text-lg font-semibold">{readOnly ? t('nav.dataStatus') : t('nav.admin')}</h1>
         <div className="ml-auto flex gap-1">
           {TABS.map((name) => (
             <button key={name} className={`btn text-2xs ${tab === name ? 'btn-primary' : ''}`}
@@ -128,7 +128,7 @@ export default function Admin({ ac, selfId }: { ac: AcState; selfId?: number }) 
                          style={{ background: 'var(--surface-2)' }}>
                       {JSON.stringify(item.payload, null, 1)}
                     </pre>
-                    <div className="mt-2 flex gap-1.5">
+                    {!readOnly && <div className="mt-2 flex gap-1.5">
                       <button className="btn text-2xs"
                               onClick={() => resolve.mutate({ id: item.id, status: 'resolved' })}>
                         Resolved
@@ -137,7 +137,7 @@ export default function Admin({ ac, selfId }: { ac: AcState; selfId?: number }) 
                               onClick={() => resolve.mutate({ id: item.id, status: 'rejected' })}>
                         Not an issue
                       </button>
-                    </div>
+                    </div>}
                   </div>
                 ))}
               </div>
@@ -201,7 +201,6 @@ export default function Admin({ ac, selfId }: { ac: AcState; selfId?: number }) 
         </>
       )}
 
-      {tab === 'admins' && <AdminEmails selfId={selfId} />}
 
       {tab === 'jobs' && (
         <>

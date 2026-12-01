@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from api.routers import acs, admin, admins, auth, data, directory, legacy, news, scenario
+from api.routers import acs, admin, auth, data, directory, legacy, news, scenario
 from common.config import get_settings
 from common.db import close_pools, get_pool, query, query_one
 from common.logging_setup import get_logger, setup_logging
@@ -172,16 +172,10 @@ def config() -> dict:
                                 acs_list[0]["ac_number"] if acs_list else None)),
         "version": app.version,
         "build_time": BUILD_TIME,
-        "admin_url": get_settings().admin_url or None,
     }
 
 
 app.include_router(auth.router)
-app.include_router(admins.router)
-# Password sign-in is for local development and the test suites; production
-# admins sign in through Cloudflare Access (POST /auth/access).
-if not settings.is_production:
-    app.include_router(auth.password_router)
 app.include_router(acs.router)
 app.include_router(data.router)
 app.include_router(directory.router)

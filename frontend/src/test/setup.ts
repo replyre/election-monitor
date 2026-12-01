@@ -1,8 +1,11 @@
 import '@testing-library/jest-dom/vitest'
 import { afterEach, beforeEach, vi } from 'vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 
 import i18n from '../i18n'
+
+// Lazy page chunks are transformed on first use, which can take over a second on a slow runner.
+configure({ asyncUtilTimeout: 5000 })
 
 // English in tests, so assertions read naturally; Hindi coverage comes from
 // the i18n key checks and the Playwright language sweep.

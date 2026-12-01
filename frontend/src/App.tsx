@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -6,10 +6,7 @@ import ErrorBoundary from './components/ErrorBoundary'
 import Layout from './components/Layout'
 import { ErrorState, Loading } from './components/States'
 import { useAc } from './lib/ac'
-import {
-  ApiError, exchangeAccess, getConfig, getMe, getToken, onAdminHost, setSession,
-  type AppConfig, type Me,
-} from './lib/api'
+import { getConfig, getMe, type AppConfig, type Me } from './lib/api'
 import { useTranslation } from 'react-i18next'
 
 // Overview is the landing page for everyone: start its (charts-heavy) chunk at
@@ -27,15 +24,13 @@ const News = lazy(() => import('./pages/News'))
 const Factors = lazy(() => import('./pages/Factors'))
 const Scenario = lazy(() => import('./pages/Scenario'))
 const Admin = lazy(() => import('./pages/Admin'))
+const AdminLogin = lazy(() => import('./pages/AdminLogin'))
 const Compare = lazy(() => import('./pages/Compare'))
 const Booths = lazy(() => import('./pages/Booths'))
 const CasteScatter = lazy(() => import('./pages/CasteScatter'))
 const Candidates = lazy(() => import('./pages/Candidates'))
 const LocalPolitics = lazy(() => import('./pages/LocalPolitics'))
 const Directory = lazy(() => import('./pages/Directory'))
-
-/** Where the admin sign-in stands. Public visitors never leave 'none'. */
-type Access = 'none' | 'pending' | 'ok' | 'denied'
 
 export default function App() {
   const queryClient = useQueryClient()
@@ -51,48 +46,21 @@ export default function App() {
     retry: false,
   })
 
-  // There is no login screen. Everyone reads the site as the public viewer;
-  // on the admin hostname Cloudflare Access has already checked the email, and
-  // that sign-in is traded for an app token here, again whenever it expires.
-  const adminHost = onAdminHost(config.data)
-  const [access, setAccess] = useState<Access>(() => (getToken() ? 'ok' : 'none'))
-  const [denied, setDenied] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!config.data) return
-    if (!adminHost) {
-      // A token from an earlier build of this origin must not outlive it.
-      if (getToken()) setSession(null)
-      setAccess('none')
-      return
-    }
-    if (access !== 'none') return
-    setAccess('pending')
-    exchangeAccess()
-      .then(() => {
-        setAccess('ok')
-        void queryClient.invalidateQueries({ queryKey: ['me'] })
-      })
-      .catch((error: unknown) => {
-        setDenied(error instanceof ApiError ? error.message : String(error))
-        setAccess('denied')
-      })
-  }, [config.data, adminHost, access, queryClient])
-
-  // An expired admin token: drop cached data and exchange again.
+  // Everyone reads the site as the public viewer. An admin signs in at /admin;
+  // when their token is dropped (sign-out, expiry) every cached answer was
+  // fetched as them, so refetch and ask who we are again.
   useEffect(() => {
     const onUnauthorised = () => {
-      queryClient.clear()
-      setAccess('none')
+      void queryClient.invalidateQueries()
     }
     window.addEventListener('giridih:unauthorised', onUnauthorised)
     return () => window.removeEventListener('giridih:unauthorised', onUnauthorised)
   }, [queryClient])
 
   const me = useQuery<Me>({
-    queryKey: ['me', access],
+    queryKey: ['me'],
     queryFn: getMe,
-    enabled: config.isSuccess && (!adminHost || access === 'ok'),
+    enabled: config.isSuccess,
   })
 
   /** Selected constituency: ?ac= in the URL, then localStorage, then the first
@@ -104,13 +72,11 @@ export default function App() {
    *  count between renders and React unmounted the whole tree - a blank page. */
   const ac = useAc(config.data)
 
-  const adminUrl = config.data?.admin_url ?? null
-
   // /config is fetched once with retry off; on failure there is no AC list and
   // every page would wait on it forever. Say so instead.
   if (config.isError) {
     return (
-      <Layout me={me.data} ac={ac} adminUrl={adminUrl} adminHost={adminHost}>
+      <Layout me={me.data} ac={ac}>
         <ErrorState error={new Error(t('common.configFailed'))} onRetry={() => void config.refetch()} />
       </Layout>
     )
@@ -122,31 +88,19 @@ export default function App() {
   // resolved, matched nothing, and bounced to the Overview. It looked like the
   // page did not exist. Holding the route table until the role is known is
   // enough; the query is already in flight and takes one round trip.
-  // Admin and strategist only, matching the API's role checks.
-  const analyst = me.data?.role === 'admin' || me.data?.role === 'strategist'
+  // Everyone but a block-scoped account, matching the API's role checks.
+  const analyst = me.data?.role !== 'block'
 
-  if (adminHost && access === 'denied') {
+  if (me.isLoading) {
     return (
-      <Layout me={undefined} ac={ac} adminUrl={adminUrl} adminHost={adminHost}>
-        <section className="card mx-auto max-w-lg space-y-3">
-          <h1 className="text-base font-semibold">{t('access.deniedTitle')}</h1>
-          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>{denied}</p>
-          <a className="btn" href="/cdn-cgi/access/logout">{t('access.useAnotherEmail')}</a>
-        </section>
-      </Layout>
-    )
-  }
-
-  if (me.isLoading || (adminHost && access === 'pending')) {
-    return (
-      <Layout me={undefined} ac={ac} adminUrl={adminUrl} adminHost={adminHost}>
+      <Layout me={undefined} ac={ac}>
         <Loading />
       </Layout>
     )
   }
 
   return (
-    <Layout me={me.data} ac={ac} adminUrl={adminUrl} adminHost={adminHost}>
+    <Layout me={me.data} ac={ac}>
       <ErrorBoundary resetKey={`${location.pathname}|${ac.acNumber}`}>
       <Suspense fallback={<Loading />}>
       {/* Keyed by AC: switching constituency remounts the page, so filters
@@ -176,7 +130,11 @@ export default function App() {
         {me.data?.sees_caste && (
           <Route path="/caste-scatter" element={<CasteScatter ac={ac} />} />
         )}
-        {me.data?.role === 'admin' && <Route path="/admin" element={<Admin ac={ac} selfId={me.data?.user_id} />} />}
+        {/* One address for both: the sign-in form, or the admin pages once signed in. */}
+        <Route path="/admin"
+               element={me.data?.role === 'admin' ? <Admin ac={ac} /> : <AdminLogin />} />
+        {/* The same page for everyone; only an admin's copy can change anything. */}
+        <Route path="/data" element={<Admin ac={ac} readOnly={me.data?.role !== 'admin'} />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </Suspense>

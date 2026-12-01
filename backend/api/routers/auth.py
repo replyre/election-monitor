@@ -1,35 +1,31 @@
 """Authentication.
 
-The site is public and read-only; nobody signs in to read it. Admins reach the
-admin hostname through Cloudflare Access, which proves the email address with a
-one-time code at the edge and forwards a signed assertion. POST /auth/access
-verifies that assertion and, for an email belonging to an active admin, returns
-an app token. Password login exists only outside production (local development
-and the test suites): `password_router` is not mounted when APP_ENV=production.
+The site is public and read-only; nobody signs in to read it. An admin signs in
+at /admin with the preset username and password (POST /auth/login) and gets an
+app token; only that token can write. Failed attempts are throttled and locked.
 """
 
 from __future__ import annotations
 
-import functools
 import secrets
+import threading
+import time
 
-import jwt
-from fastapi import APIRouter, Header, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
-from api.deps import CurrentUser, make_token, verify_password
+from api.deps import CurrentUser, hash_password, make_token, verify_password
 from common.config import get_settings
 from common.db import execute, query_one
 from common.logging_setup import get_logger
 
 log = get_logger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
-password_router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 class PasswordLogin(BaseModel):
     username: str = Field(min_length=1, max_length=64)
-    password: str = Field(min_length=6, max_length=128)
+    password: str = Field(min_length=1, max_length=128)
 
 
 class Token(BaseModel):
@@ -40,79 +36,88 @@ class Token(BaseModel):
     block_id: int | None = None
 
 
-def _team_url(team_domain: str) -> str:
-    host = team_domain.removeprefix("https://").rstrip("/")
-    if "." not in host:
-        host = f"{host}.cloudflareaccess.com"
-    return f"https://{host}"
+class _Throttle:
+    """Failed sign-ins per key. An address is locked for 15 minutes after 5
+    failures; a username after 20 from anywhere (higher, so a stranger cannot
+    lock the admin out by guessing a few times). A success clears the keys. In memory, per worker: the web
+    tier also rate-limits /api/auth/login, so this is the second layer."""
+
+    LIMITS = {"ip": 5, "user": 20}
+    WINDOW = 15 * 60
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._fails: dict[str, list[float]] = {}
+
+    def _recent(self, key: str, now: float) -> list[float]:
+        hits = [t for t in self._fails.get(key, []) if now - t < self.WINDOW]
+        if hits:
+            self._fails[key] = hits
+        else:
+            self._fails.pop(key, None)
+        return hits
+
+    def locked(self, *keys: str) -> bool:
+        now = time.monotonic()
+        with self._lock:
+            return any(len(self._recent(k, now)) >= self.LIMITS[k.split(":", 1)[0]] for k in keys)
+
+    def fail(self, *keys: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            for k in keys:
+                self._recent(k, now)
+                self._fails.setdefault(k, []).append(now)
+            if len(self._fails) > 5000:       # a flood of distinct keys must not grow memory
+                self._fails.clear()
+
+    def clear(self, *keys: str) -> None:
+        with self._lock:
+            for k in keys:
+                self._fails.pop(k, None)
 
 
-@functools.lru_cache(maxsize=4)
-def _jwks_client(certs_url: str) -> jwt.PyJWKClient:
-    return jwt.PyJWKClient(certs_url, cache_keys=True, lifespan=3600, timeout=10)
+throttle = _Throttle()
+# A hash to check against when the username is unknown, so the response time
+# does not reveal whether it exists.
+_DUMMY_HASH = hash_password("not-a-real-password-" + secrets.token_hex(8))
 
 
-def access_email(assertion: str) -> str | None:
-    """The verified email in a Cloudflare Access assertion, or None.
+def _client(request: Request) -> str:
+    # The proxy in front (Caddy, then nginx) sets X-Forwarded-For; nginx has
+    # already replaced anything the visitor sent with the real address.
+    fwd = request.headers.get("x-forwarded-for", "")
+    return (fwd.split(",")[-1].strip() or (request.client.host if request.client else "?"))
 
-    Signature (RS256, the team's published keys), audience, issuer and expiry
-    are all checked; anything else - a forged, expired or other-app token -
-    is None, never an exception.
+
+@router.post("/login", response_model=Token)
+def login(body: PasswordLogin, request: Request) -> Token:
+    """Admin sign-in with the preset username and password.
+
+    The only account that can write. Everything else (the public viewer) is
+    read-only. The same generic message is returned for an unknown user, a
+    wrong password and an inactive account.
     """
-    s = get_settings()
-    team = _team_url(s.cf_access_team_domain)
-    try:
-        key = _jwks_client(f"{team}/cdn-cgi/access/certs").get_signing_key_from_jwt(assertion)
-        claims = jwt.decode(assertion, key.key, algorithms=["RS256"], audience=s.cf_access_aud,
-                            issuer=team, options={"require": ["exp", "iat", "aud", "iss"]})
-    except (jwt.PyJWTError, OSError) as exc:
-        log.info("rejected an Access assertion (%s)", type(exc).__name__)
-        return None
-    email = claims.get("email")
-    return email.strip().lower() if isinstance(email, str) and "@" in email else None
-
-
-@router.post("/access", response_model=Token)
-def access(cf_access_jwt_assertion: str | None = Header(default=None)) -> Token:
-    s = get_settings()
-    if not (s.cf_access_team_domain and s.cf_access_aud):
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Admin sign-in is not configured")
-    if not cf_access_jwt_assertion:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Open the admin address to sign in")
-    email = access_email(cf_access_jwt_assertion)
-    if email is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "The sign-in could not be verified")
-    user = query_one(
-        "SELECT user_id, name, role, block_id FROM app_user "
-        "WHERE lower(email) = %s AND is_active AND role = 'admin'",
-        (email,),
-    )
-    if user is None:
-        log.info("Access sign-in by an email that is not an admin")
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "This email does not have admin access")
-    execute("UPDATE app_user SET last_login_at = now() WHERE user_id = %s", (user["user_id"],))
-    return Token(access_token=make_token(user["user_id"], user["role"], s.admin_token_ttl_minutes),
-                 role=user["role"], name=user["name"], block_id=user["block_id"])
-
-
-@password_router.post("/login", response_model=Token)
-def login(body: PasswordLogin) -> Token:
-    settings = get_settings()
-    if settings.auth_mode != "password":
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Password login is disabled")
-    expected = "" if settings.allow_multi_user else (settings.app_username or "").strip()
-    if expected and not secrets.compare_digest(body.username.strip(), expected):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect user id or password")
+    username = body.username.strip()
+    ip_key, user_key = f"ip:{_client(request)}", f"user:{username.lower()}"
+    if throttle.locked(ip_key, user_key):
+        log.warning("admin sign-in locked out")
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                            "Too many failed attempts. Try again in 15 minutes.")
+    # Production signs in admins only. The test suites sign in as one user per role.
     user = query_one(
         "SELECT user_id, name, role, block_id, password_hash FROM app_user "
-        "WHERE is_active AND (username = %s OR (%s = '' AND phone = %s))",
-        (body.username.strip(), expected, body.username.strip()),
-    )
-    if user is None or not verify_password(body.password, user["password_hash"]):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect user id or password")
-
+        "WHERE username = %s AND is_active AND (role = 'admin' OR NOT %s)",
+        (username, get_settings().is_production))
+    ok = verify_password(body.password, user["password_hash"] if user else _DUMMY_HASH)
+    if user is None or not ok:
+        throttle.fail(ip_key, user_key)
+        log.warning("failed admin sign-in")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect username or password")
+    throttle.clear(ip_key, user_key)
     execute("UPDATE app_user SET last_login_at = now() WHERE user_id = %s", (user["user_id"],))
-    return Token(access_token=make_token(user["user_id"], user["role"]),
+    log.info("admin signed in (user_id=%s)", user["user_id"])
+    return Token(access_token=make_token(user["user_id"], user["role"], get_settings().admin_token_ttl_minutes),
                  role=user["role"], name=user["name"], block_id=user["block_id"])
 
 

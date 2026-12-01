@@ -1,6 +1,6 @@
-/** Production composition. There is no sign-in page: visitors see the public totals; on the admin
- * address the Cloudflare Access sign-in is traded for a token (shared with the core app) and the full
- * field screens open, each still limited by the member's scope. */
+/** Production composition. There is no sign-in page here: visitors see the public totals. An admin
+ * signs in at /admin in the core app; its token (shared through localStorage) opens the full field
+ * screens, each still limited by the member's scope. */
 import { useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -9,7 +9,7 @@ import { SessionContext, type Session } from "@/lib/session";
 import { FieldRoutes } from "@/field/routes";
 import { ProdShell } from "./ProdShell";
 import { PublicOverview } from "./PublicOverview";
-import { exchangeAccess, fetchConfig, getToken, onAdminHost, pickAc, setToken, type SiteConfig } from "./site";
+import { fetchConfig, getToken, pickAc, setToken, type SiteConfig } from "./site";
 
 interface Me {
   user: { user_id: string; display_name: string; role: string };
@@ -20,7 +20,7 @@ interface Me {
 
 type State =
   | { kind: "loading" }
-  | { kind: "failed"; message: string; adminHost: boolean }
+  | { kind: "failed"; message: string }
   | { kind: "public"; config: SiteConfig; ac: number }
   | { kind: "admin"; config: SiteConfig; session: Session };
 
@@ -44,25 +44,23 @@ export function ProdApp() {
 
   useEffect(() => {
     let live = true;
-    let admin = false;
     (async () => {
       try {
         const config = await fetchConfig();
-        admin = onAdminHost(config);
         const ac = pickAc(config);
         if (ac === null) throw new Error(t("prod.no_ac"));
-        if (!admin) {
-          setToken(null);                      // the public site never acts as anyone
+        // A stored admin token opens the full screens; an expired or missing one leaves the public totals.
+        const token = getToken();
+        const session = token ? await sessionFor(token, ac) : null;
+        if (token && !session) setToken(null);
+        if (!session) {
           if (live) setState({ kind: "public", config, ac });
           return;
         }
-        let session = getToken() ? await sessionFor(getToken()!, ac) : null;
-        if (!session) session = await sessionFor(await exchangeAccess(), ac);   // expired or first visit
-        if (!session) throw new Error(t("prod.no_access"));
         qc.clear();
         if (live) setState({ kind: "admin", config, session });
       } catch (e) {
-        if (live) setState({ kind: "failed", message: e instanceof Error ? e.message : String(e), adminHost: admin });
+        if (live) setState({ kind: "failed", message: e instanceof Error ? e.message : String(e) });
       }
     })();
     return () => { live = false; };
@@ -71,14 +69,14 @@ export function ProdApp() {
   if (state.kind === "loading") return <p className="p-4">{t("prod.loading")}</p>;
   if (state.kind === "failed") {
     return (
-      <ProdShell session={null} adminUrl={null} adminHost={state.adminHost}>
+      <ProdShell session={null}>
         <p role="alert">{state.message}</p>
       </ProdShell>
     );
   }
   if (state.kind === "public") {
     return (
-      <ProdShell session={null} adminUrl={state.config.admin_url} adminHost={false}>
+      <ProdShell session={null}>
         <Routes>
           <Route path="/field" element={<PublicOverview acNumber={state.ac} />} />
           <Route path="*" element={<Navigate to="/field" replace />} />
@@ -88,7 +86,7 @@ export function ProdApp() {
   }
   return (
     <SessionContext.Provider value={state.session}>
-      <ProdShell session={state.session} adminUrl={state.config.admin_url} adminHost>
+      <ProdShell session={state.session}>
         <FieldRoutes />
       </ProdShell>
     </SessionContext.Provider>

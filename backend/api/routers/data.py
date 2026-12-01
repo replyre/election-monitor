@@ -23,7 +23,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Query, Response, status
 
 from api.booth_card import build_booth_card
-from api.deps import CurrentAC, CurrentUser, StrategistUser, scoped_block_id
+from api.deps import CurrentAC, CurrentUser, ReaderUser, scoped_block_id
 from api.election_results import (
     booths_led,
     candidate_results,
@@ -517,7 +517,7 @@ def roll_revisions(user: CurrentUser, ac: CurrentAC) -> dict:
 
 
 @router.get("/caste")
-def caste(user: StrategistUser, ac: CurrentAC, area_id: int | None = None,
+def caste(user: ReaderUser, ac: CurrentAC, area_id: int | None = None,
           booth_uid: str | None = None,
           min_conf: float = Query(0.4, ge=0.0, le=1.0),
           source: str = Query("blend", pattern="^(blend|surname|census|survey)$")) -> dict:
@@ -569,7 +569,7 @@ def caste(user: StrategistUser, ac: CurrentAC, area_id: int | None = None,
 
 @router.get("/caste/correlation")
 def caste_correlation(
-    user: StrategistUser,
+    user: ReaderUser,
     ac: CurrentAC,
     community: str | None = None,
     min_conf: float = Query(0.0, ge=0.0, le=1.0),
@@ -741,7 +741,7 @@ def local_politics(user: CurrentUser, ac: CurrentAC) -> dict:
 
 
 @router.get("/transfer")
-def transfer(user: StrategistUser, ac: CurrentAC, year: int = 2024,
+def transfer(user: ReaderUser, ac: CurrentAC, year: int = 2024,
              area_id: int | None = None,
              format: str = Query("json", pattern="^(json|csv)$")):
     """Where the Lok Sabha vote went at the assembly poll (module 6)."""

@@ -697,7 +697,6 @@
     "loading": "Loading…",
     "load_failed": "Could not load the field totals.",
     "no_ac": "No constituency is configured.",
-    "no_access": "This account cannot open the field screens.",
     "public_intro": "Totals from the field team's ledger and ground reports. Individual entries, names, photos and locations are visible to admins only.",
     "spend_total": "Spent so far",
     "entries": "{{n}} expense entries",

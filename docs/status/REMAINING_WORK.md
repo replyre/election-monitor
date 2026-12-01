@@ -82,7 +82,7 @@ on its roll, and the parties of eleven 2024 candidates.
 
 ## 5. Deployment (documented only, by decision)
 
-Done: production runs on one Azure VM behind Cloudflare Tunnel with Postgres on Supabase
+Done: production runs on one Azure VM served directly by Caddy (TLS) at learntt.space with Postgres on Supabase
 (`deploy/`, `.github/workflows/`). Operating it is in `docs/operations/RUN.md`.
 
 ## 6. Resources summary

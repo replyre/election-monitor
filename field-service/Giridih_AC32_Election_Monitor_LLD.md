@@ -137,7 +137,7 @@ JWT with enforced strong secret; bcrypt password hashing; login rate limit (E4, 
 | Environment | Database | API | Frontend |
 |---|---|---|---|
 | Local | `dev_stack.py` (embedded Postgres) or Docker Compose | uvicorn | Vite dev server |
-| Production | Supabase (Session pooler, SSL, `vector` enabled) | Azure VM, Docker, behind Cloudflare Tunnel (`deploy/`) | Same VM, nginx serves both apps (`/`, `/field/`) |
+| Production | Supabase (Session pooler, SSL, `vector` enabled) | Azure VM, Docker, behind Caddy with a Let's Encrypt certificate (`deploy/`) | Same VM, nginx serves both apps (`/`, `/field/`) |
 
 The production deployment (images, compose stack, Azure provisioning, CI/CD) is in `deploy/` and `.github/workflows/`; see `docs/operations/RUN.md`.
 

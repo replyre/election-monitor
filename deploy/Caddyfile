@@ -1,0 +1,30 @@
+# The public edge: Caddy terminates TLS (a Let's Encrypt certificate it obtains
+# and renews by itself) and hands every request to the web container, which
+# serves both apps and proxies the APIs. SITE_HOST comes from env/site.env.
+#
+# Ports 80 and 443 are the only ones the VM publishes. Port 80 exists for the
+# certificate challenge and redirects to https.
+{
+	# No admin API socket and no telemetry.
+	admin off
+}
+
+{$SITE_HOST} {
+	reverse_proxy web:8080 {
+		# Caddy overwrites X-Forwarded-For with the real client address; the web
+		# container trusts it only from this network.
+		header_up X-Forwarded-For {remote_host}
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 60s
+		}
+	}
+	log {
+		output stdout
+		format json
+	}
+}
+
+www.{$SITE_HOST} {
+	redir https://{$SITE_HOST}{uri} permanent
+}

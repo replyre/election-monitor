@@ -1,14 +1,15 @@
 /** The production header around the field pages: back to the main app, the field pages this user may
- * open, language, theme, and the admin link (or Cloudflare Access's sign-out on the admin site). */
+ * open, language, theme, and and the admin link (or sign-out once signed in). */
 import { NavLink } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { setLang } from "@/i18n";
 import { useTheme } from "@/lib/theme";
 import type { Session } from "@/lib/session";
 import { FIELD_PAGES } from "@/field/nav";
+import { setToken } from "./site";
 
-export function ProdShell({ session, adminUrl, adminHost, children }: {
-  session: Session | null; adminUrl: string | null; adminHost: boolean; children: React.ReactNode;
+export function ProdShell({ session, children }: {
+  session: Session | null; children: React.ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const { theme, toggle } = useTheme();
@@ -33,9 +34,10 @@ export function ProdShell({ session, adminUrl, adminHost, children }: {
               {theme === "dark" ? t("shell.to_light") : t("shell.to_dark")}
             </button>
             {session && <span className="rounded-ctl border border-line px-2 py-1 text-label">{session.userName}</span>}
-            {adminHost
-              ? <a className={link} href="/cdn-cgi/access/logout">{t("prod.sign_out")}</a>
-              : adminUrl && <a className={link} href={`${adminUrl}/field/`}>{t("prod.admin")}</a>}
+            {session
+              ? <button type="button" className={link}
+                        onClick={() => { setToken(null); window.location.assign("/"); }}>{t("prod.sign_out")}</button>
+              : <a className={link} href="/admin">{t("prod.admin")}</a>}
           </div>
         </div>
       </header>

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { NavLink } from 'react-router-dom'
+import { NavLink, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 
 import AcSwitcher from './AcSwitcher'
@@ -7,31 +7,30 @@ import NavMenu from './NavMenu'
 import type { NavItem } from './NavMenu'
 import ThemeToggle from './ThemeToggle'
 import type { AcState } from '../lib/ac'
+import { signOut } from '../lib/api'
 import type { Me } from '../lib/api'
 
 interface Props {
   me?: Me
   ac: AcState
-  /** The Access-protected admin address; null when none is configured. */
-  adminUrl: string | null
-  /** True on the admin hostname, where the account link signs out. */
-  adminHost: boolean
   children: React.ReactNode
 }
 
-/** There is no login form: public visitors get a link to the admin address,
- *  where Cloudflare Access asks for the email; admins get Access's sign-out. */
-function AccountLink({ adminUrl, adminHost, className }:
-  { adminUrl: string | null; adminHost: boolean; className: string }) {
+/** Public visitors get a link to /admin; a signed-in admin gets Sign out. */
+function AccountLink({ admin, className }: { admin: boolean; className: string }) {
   const { t } = useTranslation()
-  if (adminHost) {
-    return <a className={className} href="/cdn-cgi/access/logout">{t('common.signOut')}</a>
+  const navigate = useNavigate()
+  if (admin) {
+    return (
+      <button type="button" className={className}
+              onClick={() => { signOut(); navigate('/') }}>{t('common.signOut')}</button>
+    )
   }
-  if (!adminUrl) return null
-  return <a className={className} href={adminUrl}>{t('common.adminSignIn')}</a>
+  return <NavLink className={className} to="/admin">{t('common.adminSignIn')}</NavLink>
 }
 
-export default function Layout({ me, ac, adminUrl, adminHost, children }: Props) {
+export default function Layout({ me, ac, children }: Props) {
+  const isAdmin = me?.role === 'admin'
   const { t, i18n } = useTranslation()
   const [navOpen, setNavOpen] = useState(false)
 
@@ -44,7 +43,8 @@ export default function Layout({ me, ac, adminUrl, adminHost, children }: Props)
   // The caste pages are still gated on `sees_caste` and Admin on the admin
   // role: a group whose every item is hidden renders nothing at all, rather
   // than an empty menu that opens onto a blank panel.
-  const analyst = me?.role === 'admin' || me?.role === 'strategist'
+  // Everyone but a block-scoped account sees the same pages; only admins can change anything.
+  const analyst = me?.role !== 'block'
   const groups: Array<{ id: string; key: string; items: NavItem[] }> = [
     {
       id: 'nav-results',
@@ -92,9 +92,9 @@ export default function Layout({ me, ac, adminUrl, adminHost, children }: Props)
         ...(analyst ? [{ to: '/scenario', key: 'scenario' }] : []),
       ],
     },
-    ...(me?.role === 'admin'
-      ? [{ id: 'nav-admin', key: 'groupAdmin', items: [{ to: '/admin', key: 'admin' }] }]
-      : []),
+    // The data-status page (sources, crosswalk, review queue, job runs) is public and read-only;
+    // an admin's copy of it has the resolve buttons.
+    { id: 'nav-data', key: 'groupData', items: [{ to: '/data', key: 'dataStatus' }] },
   ].filter((group) => group.items.length > 0)
 
   /** Every link, flattened - the narrow-screen sheet lists them all rather
@@ -174,7 +174,7 @@ export default function Layout({ me, ac, adminUrl, adminHost, children }: Props)
                   {me.name}
                 </span>
               )}
-              <AccountLink adminUrl={adminUrl} adminHost={adminHost}
+              <AccountLink admin={isAdmin}
                            className="btn px-2 py-1 text-2xs" />
             </div>
           </div>
@@ -201,7 +201,7 @@ export default function Layout({ me, ac, adminUrl, adminHost, children }: Props)
             </a>
             {/* The header's account link is hidden below 640 px, the width
                 field staff use on their phones, so it is repeated here. */}
-            <AccountLink adminUrl={adminUrl} adminHost={adminHost}
+            <AccountLink admin={isAdmin}
                          className="btn ml-auto px-2.5 py-1.5 text-sm" />
           </nav>
         )}

@@ -16,17 +16,11 @@ cd "$ROOT"
 mkdir -p "$STATE"
 
 PREV="$(cat "$STATE/current_tag" 2>/dev/null || true)"
-# The named tunnel runs once its token is installed. Until then the temporary
-# quick tunnel (docker-compose.quicktunnel.yml) serves the app, if present.
-# Either way no port is published.
+# Caddy (TLS) needs SITE_HOST from env/site.env; without it the stack still
+# runs, but nothing is reachable from outside.
 FILES=(-f "$ROOT/docker-compose.prod.yml")
 SERVICES=(api web)
-if [[ -s "$ROOT/env/cloudflared.env" ]]; then
-    SERVICES+=(cloudflared)
-elif [[ -f "$ROOT/docker-compose.quicktunnel.yml" ]]; then
-    FILES+=(-f "$ROOT/docker-compose.quicktunnel.yml")
-    SERVICES+=(quicktunnel)
-fi
+[[ -s "$ROOT/env/site.env" ]] && SERVICES+=(caddy)
 # The field service runs once its settings (bot token and roles) are installed.
 PULSE=0
 CORE_SERVICES=("${SERVICES[@]}")
@@ -48,7 +42,7 @@ compose "$TAG" --profile jobs pull --quiet api web jobs
 
 log "migrations"
 compose "$TAG" --profile jobs run --rm --entrypoint python jobs -m db.apply_migrations
-log "admin allow-list bootstrap"
+log "admin account bootstrap"
 compose "$TAG" --profile jobs run --rm --entrypoint python jobs -m scripts.ensure_admins
 if (( PULSE )); then
     log "field service migrations"

@@ -39,9 +39,6 @@ def client(conn, db_url):
 
     os.environ["DATABASE_URL"] = db_url
     os.environ["JWT_SECRET"] = "e2e-route-check-secret-" + "x" * 32
-    # /auth/login refuses unless password mode is on; the default is OTP,
-    # which would need an SMS provider.
-    os.environ["AUTH_MODE"] = "password"
     os.environ["APP_USERNAME"] = "e2e-route-admin"
     os.environ["APP_PASSWORD"] = "e2e-route-check-password-12"
 

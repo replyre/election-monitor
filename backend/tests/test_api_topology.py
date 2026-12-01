@@ -368,9 +368,9 @@ def test_every_page_fetches_its_data_from_the_api(page):
     """A page that renders a hardcoded constant is not serving from the
     database, however healthy the route table looks.
 
-    Login is exempt: it posts credentials and renders nothing from the DB.
+    The admin sign-in is exempt: it posts credentials and renders nothing from the DB.
     """
-    if page.stem == "Login":
+    if page.stem in {"Login", "AdminLogin"}:
         pytest.skip("Login posts credentials; it renders no data")
 
     text = page.read_text(encoding="utf-8")
@@ -415,7 +415,7 @@ def test_every_data_route_requires_authentication():
     the new URL is more useful than a 401. `test_legacy_routes_only_redirect`
     checks that redirecting is all they do.
     """
-    public = {"/health", "/config", "/auth/login", "/auth/access",
+    public = {"/health", "/config", "/auth/login", 
               "/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
     from api.routers.legacy import router as legacy_router
 
@@ -440,7 +440,7 @@ def test_every_data_route_requires_authentication():
             flat = repr(getattr(route, "dependencies", [])) + repr(
                 [d.call for d in dependant.dependencies]
             )
-            if not any(k in flat for k in ("current_user", "require_role", "checker", "signed_in")):
+            if not any(k in flat for k in ("current_user", "require_role", "checker", "signed_in", "not_block")):
                 unauthenticated.append(path)
 
     walk(app.routes)
@@ -458,9 +458,7 @@ def test_every_data_route_is_scoped_to_a_constituency():
     constituency or silently mixes all of them."""
     unscoped_ok = {
         "/health", "/config", "/acs", "/compare", "/acs/{}",
-        "/auth/login", "/auth/me", "/auth/access",
-        # The admin allow-list is global: admins are not per constituency.
-        "/admins", "/admins/{}",
+        "/auth/login", "/auth/me", 
         "/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc",
     }
     from api.routers.legacy import router as legacy_router
@@ -534,8 +532,7 @@ def test_the_frontend_never_builds_an_unscoped_data_path():
     redirect and show AC-32's numbers under whatever constituency is selected -
     the worst failure available here, because it looks like data."""
     offenders: list[str] = []
-    # /admins is the global admin allow-list, not constituency data.
-    allowed = {"/acs", "/compare", "/auth/login", "/auth/me", "/auth/access", "/config", "/admins"}
+    allowed = {"/acs", "/compare", "/auth/login", "/auth/me", "/config"}
     pattern = re.compile(
         r"(?:api\.(?:get|post)\s*(?:<[^>]*>)?\s*\(|downloadCsv\s*\()\s*"
         r"(ac\.path\s*\(\s*)?[`'\"]([^`'\"]*)[`'\"]"

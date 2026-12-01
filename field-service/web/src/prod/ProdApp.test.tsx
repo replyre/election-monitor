@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { ThemeProvider } from "@/lib/theme";
@@ -32,8 +32,8 @@ function serve(routes: Record<string, Route>) {
   return calls;
 }
 
-const config = (adminUrl: string | null) => () => ({
-  body: { acs: [{ ac_number: 32, name_en: "Giridih", name_hi: "गिरिडीह" }], default_ac: 32, admin_url: adminUrl } });
+const config = () => () => ({
+  body: { acs: [{ ac_number: 32, name_en: "Giridih", name_hi: "गिरिडीह" }], default_ac: 32 } });
 
 function mount() {
   render(
@@ -47,55 +47,41 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("ProdApp", () => {
   it("shows visitors the public totals with no sign-in and sends no token", async () => {
-    localStorage.setItem("giridih.token", "left-over");
     const calls = serve({
-      "GET /api/config": config("https://admin.example.org"),
+      "GET /api/config": config(),
       "GET /acs/32/field/public/summary": () => ({ body: SUMMARY }),
     });
     mount();
     expect(await screen.findByText("Hand pump broken")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Admin" })).toHaveAttribute("href", "https://admin.example.org/field/");
-    expect(screen.queryByRole("link", { name: "Sign out" })).not.toBeInTheDocument();
-    expect(localStorage.getItem("giridih.token")).toBeNull();
-    expect(calls).not.toContain("POST /api/auth/access");
+    expect(screen.getByRole("link", { name: "Admin" })).toHaveAttribute("href", "/admin");
+    expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
     expect(calls.some((c) => c.endsWith("/field/me"))).toBe(false);
   });
 
-  it("signs an admin in on the admin address and opens the field screens", async () => {
-    const calls = serve({
-      "GET /api/config": config(window.location.origin),
-      "POST /api/auth/access": () => ({ body: { access_token: "admin-tok" } }),
+  it("opens the field screens for an admin signed in at /admin, and signs out", async () => {
+    localStorage.setItem("giridih.token", "admin-tok");
+    serve({
+      "GET /api/config": config(),
       "GET /acs/32/field/me": (init) => (new Headers(init?.headers).get("Authorization") === "Bearer admin-tok"
         ? { body: ME } : { status: 401, body: {} }),
     });
     mount();
     expect(await screen.findByText("Admin One")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Sign out" })).toHaveAttribute("href", "/cdn-cgi/access/logout");
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
     expect(localStorage.getItem("giridih.token")).toBe("admin-tok");
-    expect(calls.filter((c) => c === "POST /api/auth/access")).toHaveLength(1);
   });
 
-  it("exchanges again when the stored admin token has expired", async () => {
+  it("falls back to the public totals when the stored token has expired", async () => {
     localStorage.setItem("giridih.token", "stale");
     serve({
-      "GET /api/config": config(window.location.origin),
-      "POST /api/auth/access": () => ({ body: { access_token: "fresh" } }),
-      "GET /acs/32/field/me": (init) => (new Headers(init?.headers).get("Authorization") === "Bearer fresh"
-        ? { body: ME } : { status: 401, body: {} }),
+      "GET /api/config": config(),
+      "GET /acs/32/field/me": () => ({ status: 401, body: {} }),
+      "GET /acs/32/field/public/summary": () => ({ body: SUMMARY }),
     });
     mount();
-    await waitFor(() => expect(localStorage.getItem("giridih.token")).toBe("fresh"));
-    expect(await screen.findByText("Admin One")).toBeInTheDocument();
-  });
-
-  it("explains a refused email instead of showing a form", async () => {
-    serve({
-      "GET /api/config": config(window.location.origin),
-      "POST /api/auth/access": () => ({ status: 403, body: { detail: "This email does not have admin access" } }),
-    });
-    mount();
-    expect(await screen.findByRole("alert")).toHaveTextContent("This email does not have admin access");
-    expect(screen.getByRole("link", { name: "Sign out" })).toBeInTheDocument();
+    expect(await screen.findByText("Hand pump broken")).toBeInTheDocument();
+    expect(localStorage.getItem("giridih.token")).toBeNull();
+    expect(screen.getByRole("link", { name: "Admin" })).toHaveAttribute("href", "/admin");
   });
 });
 
@@ -105,7 +91,7 @@ describe("PublicOverview", () => {
       reports: { filed: 0, open: 0, by_status: [], by_category: [], by_block: [] },
       issues: { open: 0, closed: 0, list: [] } };
     serve({
-      "GET /api/config": config(null),
+      "GET /api/config": config(),
       "GET /acs/32/field/public/summary": () => ({ body: empty }),
     });
     mount();

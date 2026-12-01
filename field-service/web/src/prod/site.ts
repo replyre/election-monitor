@@ -1,6 +1,6 @@
-/** The production site around the field pages: the core app's /config, its admin sign-in and its
- * token. The field screens live at /field/ on the same origin as the core app, so the admin token the
- * core app stores ("giridih.token") is the one these screens send to the field API. */
+/** The production site around the field pages: the core app's /config and its admin token. The field
+ * screens live at /field/ on the same origin as the core app, so the admin token the core app stores
+ * after its /admin sign-in ("giridih.token") is the one these screens send to the field API. */
 
 export const TOKEN_KEY = "giridih.token";
 const AC_KEY = "giridih.ac";
@@ -8,7 +8,6 @@ const AC_KEY = "giridih.ac";
 export interface SiteConfig {
   acs: Array<{ ac_number: number; name_en: string; name_hi: string }>;
   default_ac: number | null;
-  admin_url: string | null;
 }
 
 export function getToken(): string | null {
@@ -34,26 +33,8 @@ export function pickAc(config: SiteConfig): number | null {
   return config.default_ac ?? config.acs[0]?.ac_number ?? null;
 }
 
-export function onAdminHost(config: SiteConfig): boolean {
-  if (!config.admin_url) return false;
-  try { return new URL(config.admin_url).origin === window.location.origin; } catch { return false; }
-}
-
 export async function fetchConfig(): Promise<SiteConfig> {
   const r = await fetch("/api/config");
   if (!r.ok) throw new Error(`config ${r.status}`);
   return r.json() as Promise<SiteConfig>;
-}
-
-/** Cloudflare Access has checked the email at the edge; the core trades that for an admin token. */
-export async function exchangeAccess(): Promise<string> {
-  const r = await fetch("/api/auth/access", { method: "POST" });
-  if (!r.ok) {
-    let detail = r.statusText;
-    try { detail = (await r.json()).detail ?? detail; } catch { /* not JSON */ }
-    throw new Error(detail);
-  }
-  const { access_token } = (await r.json()) as { access_token: string };
-  setToken(access_token);
-  return access_token;
 }

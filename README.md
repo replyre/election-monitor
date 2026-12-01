@@ -25,7 +25,7 @@ It turns ECI Form 20 results, polling-station lists, electoral-roll counts, Cens
 | Ingestion | pdfplumber, Tesseract (hin+eng), jellyfish |
 | Frontend | React 18, Vite, TypeScript, Tailwind, Leaflet, Recharts, React Query, i18next |
 | Tests | pytest, Playwright |
-| Hosting | One Azure VM behind Cloudflare Tunnel (web, API, field service, jobs in Docker); Supabase Postgres. See `deploy/` |
+| Hosting | One Azure VM with Caddy TLS on `learntt.space` (web, API, field service, jobs in Docker); Supabase Postgres. See `deploy/` |
 
 ## Repository layout
 

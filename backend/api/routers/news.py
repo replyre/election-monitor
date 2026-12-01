@@ -8,7 +8,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from api.deps import CurrentAC, CurrentUser, ViewerUser, scoped_block_id
+from api.deps import AdminUser, CurrentAC, CurrentUser, scoped_block_id
 from common.db import execute, parallel, query, query_one
 from common.logging_setup import get_logger
 from common.pii import PiiRejected, screen
@@ -430,7 +430,7 @@ class GroundReport(BaseModel):
 
 
 @router.post("/ground-reports", status_code=201)
-def create_ground_report(body: GroundReport, user: ViewerUser, ac: CurrentAC) -> dict:
+def create_ground_report(body: GroundReport, user: AdminUser, ac: CurrentAC) -> dict:
     """Field form from a booth in-charge. Highest signal, lowest volume (HLD 4).
 
     Reporters write about places and conditions, not about named individuals;
@@ -473,7 +473,7 @@ def create_ground_report(body: GroundReport, user: ViewerUser, ac: CurrentAC) ->
 
 
 @router.get("/ground-reports")
-def list_ground_reports(user: ViewerUser, ac: CurrentAC, booth_uid: str | None = None,
+def list_ground_reports(user: CurrentUser, ac: CurrentAC, booth_uid: str | None = None,
                         limit: int = Query(50, ge=1, le=200)) -> dict:
     clauses, params = ["g.ac_id = %s"], [ac.ac_id]
     if booth_uid:
@@ -483,7 +483,7 @@ def list_ground_reports(user: ViewerUser, ac: CurrentAC, booth_uid: str | None =
         clauses.append("a.block_id = %s")
         params.append(user.block_id)
     params.append(limit)
-    return {"rows": query(
+    rows = query(
         f"SELECT g.report_id, g.reported_at, g.booth_uid, g.text, g.issues, g.sentiment, "
         f"u.name AS reporter FROM ground_report g "
         f"LEFT JOIN booth b ON b.booth_uid = g.booth_uid "
@@ -491,4 +491,8 @@ def list_ground_reports(user: ViewerUser, ac: CurrentAC, booth_uid: str | None =
         f"LEFT JOIN app_user u ON u.user_id = g.reporter_id "
         f"WHERE {' AND '.join(clauses)} ORDER BY g.reported_at DESC LIMIT %s",
         params,
-    )}
+    )
+    if user.role == "public":
+        # Who reported is personal data: the public reads the report, not the reporter.
+        rows = [{**r, "reporter": None} for r in rows]
+    return {"rows": rows}

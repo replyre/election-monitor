@@ -121,22 +121,11 @@ class Settings:
     jwt_secret: str = ""
     jwt_algorithm: str = "HS256"
     jwt_ttl_minutes: int = 720
-    auth_mode: str = "password"
-    app_username: str = ""
-    app_password: str = ""
-    # Off in production: only APP_USERNAME may sign in. The test suites turn it
-    # on to sign in as one user per role.
-    allow_multi_user: bool = False
-    # Admins sign in through Cloudflare Access (an email one-time code at the
-    # edge); /auth/access exchanges its signed assertion for an app token.
-    cf_access_team_domain: str = ""
-    cf_access_aud: str = ""
+    # The one admin account, created or refreshed at deploy by
+    # scripts.ensure_admins. Only the bcrypt hash is ever configured.
+    admin_username: str = ""
+    admin_password_hash: str = ""
     admin_token_ttl_minutes: int = 120
-    # Where admins sign in (the Access-protected hostname); the public header
-    # links to it. Empty hides the link.
-    admin_url: str = ""
-    # Created or re-activated at deploy; the rest are managed in the app.
-    bootstrap_admin_emails: list[str] = field(default_factory=list)
     cors_origins: list[str] = field(default_factory=list)
 
     # Anthropic
@@ -218,15 +207,9 @@ def get_settings() -> Settings:
         jwt_secret=_env("JWT_SECRET"),
         jwt_algorithm=_env("JWT_ALGORITHM", "HS256"),
         jwt_ttl_minutes=_env_int("JWT_TTL_MINUTES", 720),
-        auth_mode=_env("AUTH_MODE", "password"),
-        app_username=_env("APP_USERNAME"),
-        app_password=_env("APP_PASSWORD"),
-        allow_multi_user=_env_bool("ALLOW_MULTI_USER", False),
-        cf_access_team_domain=_env("CF_ACCESS_TEAM_DOMAIN"),
-        cf_access_aud=_env("CF_ACCESS_AUD"),
         admin_token_ttl_minutes=_env_int("ADMIN_TOKEN_TTL_MINUTES", 120),
-        admin_url=_env("ADMIN_URL").rstrip("/"),
-        bootstrap_admin_emails=[e.lower() for e in _env_list("BOOTSTRAP_ADMIN_EMAILS")],
+        admin_username=_env("ADMIN_USERNAME").strip(),
+        admin_password_hash=_env("ADMIN_PASSWORD_HASH").strip(),
         cors_origins=_env_list("API_CORS_ORIGINS", "http://localhost:5173"),
         anthropic_api_key=_env("ANTHROPIC_API_KEY"),
         model_router=_env("MODEL_ROUTER", "claude-haiku-4-5"),

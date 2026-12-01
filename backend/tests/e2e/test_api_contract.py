@@ -41,6 +41,7 @@ ROLE_ALIASES = {
     "StrategistUser": {"admin", "strategist"},
     "ViewerUser": {"admin", "strategist", "block"},
     "CurrentUser": {"public", "admin", "strategist", "block"},
+    "ReaderUser": {"public", "admin", "strategist"},
 }
 
 # Routes that take no user at all. Each is deliberate and worth stating.
@@ -48,7 +49,6 @@ PUBLIC = {
     ("GET", "/health"),      # a load balancer reads this
     ("GET", "/config"),      # the header needs it before anything else
     ("POST", "/auth/login"),
-    ("POST", "/auth/access"),  # admins arrive with a Cloudflare Access assertion
 }
 
 # Path parameters, filled from the loaded dataset by the `ids` fixture.
@@ -66,8 +66,6 @@ PATH_PARAMS = {
 # `test_a_review_item_can_be_resolved_and_the_change_is_visible` below.
 BODIES = {
     ("POST", "/auth/login"): {"username": "wrong-user", "password": "wrong-on-purpose"},
-    ("POST", "/auth/access"): {},
-    ("POST", "/admins"): {"email": "contract-admin@example.org", "name": "Contract admin"},
     ("POST", "/acs/{ac_number}/scenario"): {"turnout_multiplier": 1.0, "draws": 10},
     ("POST", "/acs/{ac_number}/ground-reports"): {
         "text": "Contract test report. Booth reachable, no issues raised.",
@@ -121,9 +119,6 @@ EXPECTED_OTHER = {
     # 201 Created, which is the right answer for a POST that creates a row.
     ("POST", "/acs/{ac_number}/ground-reports"): {201},
     ("POST", "/auth/login"): {400, 401, 429},
-    ("POST", "/admins"): {201},
-    # No such admin, or it would leave none: never a 500.
-    ("DELETE", "/admins/{user_id}"): {404, 409},
 }
 
 
@@ -278,13 +273,14 @@ def test_every_route_has_a_contract_entry():
 
 @pytest.mark.parametrize("endpoint", SCOPED, ids=ident)
 def test_an_anonymous_request_reads_public_routes_and_nothing_else(client, ids, endpoint):
-    """Reading is public; everything a role grants - every write, the admin
-    pages, caste, transfer, scenario, ground reports - refuses an anonymous
-    caller with 401."""
+    """Reading is public, and the public sees what an admin sees; every write refuses an
+    anonymous caller with 401. The one POST the public may send is the scenario calculator,
+    which computes from the loaded data and stores nothing (test_scenario_writes_nothing)."""
     response = call(client, endpoint, ids)
     assert response.status_code < 500, f"{endpoint} anonymous: {response.text[:300]}"
     if "public" in endpoint.roles:
-        assert endpoint.method == "GET", f"{endpoint} lets the public write"
+        assert endpoint.method == "GET" or endpoint.path.endswith("/scenario"), \
+            f"{endpoint} lets the public write"
         expected = EXPECTED_OTHER.get(endpoint.key, {200})
         assert response.status_code in expected, (
             f"{endpoint} refused the public viewer with {response.status_code}: "

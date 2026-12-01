@@ -103,10 +103,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     },
   })
 
-  // A 401 means an admin token has expired (public visitors send none). The
-  // app re-exchanges the Cloudflare Access sign-in, so no login screen exists.
-  // The exchange's own 401 is its answer, not an expiry.
-  if (response.status === 401 && token && path !== '/auth/access') {
+  // A 401 with a token means the admin session has expired (public visitors
+  // send none): drop it and let the app fall back to the public view. The
+  // sign-in's own 401 is its answer (wrong password), not an expiry.
+  if (response.status === 401 && token && path !== '/auth/login') {
     setSession(null)
     window.dispatchEvent(new CustomEvent('giridih:unauthorised'))
     throw new ApiError(401, 'Session expired.')
@@ -200,6 +200,12 @@ export async function downloadCsv(path: string, filename: string): Promise<void>
   }
 }
 
+/** End the admin session: the site goes back to the public, read-only view. */
+export function signOut() {
+  setSession(null)
+  window.dispatchEvent(new CustomEvent('giridih:unauthorised'))
+}
+
 export async function login(username: string, password: string): Promise<Session> {
   if (USE_FIXTURES) {
     const session: Session = {
@@ -232,22 +238,6 @@ export interface Me {
 
 export const getMe = () => api.get<Me>('/auth/me')
 
-/** On the admin hostname, Cloudflare Access has already proved the email; this
- *  trades that sign-in (a header Cloudflare adds) for an app token. */
-export async function exchangeAccess(): Promise<Session> {
-  const session = await api.post<Session>('/auth/access')
-  setSession(session)
-  return session
-}
-
-export interface AdminEntry {
-  user_id: number
-  name: string
-  email: string
-  is_active: boolean
-  last_login_at: string | null
-}
-
 /** Constituency list and build metadata, read once at boot. Unauthenticated on
  * purpose: the header's AC switcher renders on the login screen. */
 export interface AppConfig {
@@ -263,18 +253,6 @@ export interface AppConfig {
   default_ac: number | null
   version: string
   build_time: string
-  /** The Access-protected admin address, or null when none is configured. */
-  admin_url: string | null
-}
-
-/** True when this page is served from the admin hostname. */
-export function onAdminHost(config: AppConfig | undefined): boolean {
-  if (!config?.admin_url) return false
-  try {
-    return new URL(config.admin_url).origin === window.location.origin
-  } catch {
-    return false
-  }
 }
 
 export const getConfig = () => api.get<AppConfig>('/config')

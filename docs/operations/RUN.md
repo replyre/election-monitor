@@ -338,23 +338,24 @@ docker compose -f docker-compose.yml -f docker-compose.supabase.yml up api web w
 ## 6C. Production (Azure VM)
 
 One VM (`giridih-vm`, resource group `giridih-prod`, South India) runs everything in Docker
-behind a Cloudflare Tunnel; it accepts **no inbound connection**. Postgres is Supabase.
+behind Caddy, which obtains and renews its own Let's Encrypt certificate. The network security group
+allows only TCP 80 (certificate challenge, redirect to https) and 443; SSH is closed. Postgres is Supabase.
 
 | Piece | Where |
 |---|---|
-| Public site (read-only, no sign-in) | `https://<domain>` - the core app at `/`, field totals at `/field/` |
-| Admin site (read and write) | `https://admin.<domain>` - Cloudflare Access asks for the email, then the app trades that for an admin token (`POST /api/auth/access`) |
-| Admin allow-list | Admin page, *admins* tab (or `BOOTSTRAP_ADMIN_EMAILS`, applied at every deploy) |
+| Public site (read-only, no sign-in) | `https://learntt.space` - the core app at `/`, field totals at `/field/` |
+| Admin sign-in (read and write) | `https://learntt.space/admin` - username and password (`POST /api/auth/login`); the token is shared with `/field/`. Five failed attempts lock an address for 15 minutes |
+| Admin account | `ADMIN_USERNAME` + `ADMIN_PASSWORD` in the source `.env`; `make_env.py` writes only the bcrypt hash, and every deploy re-applies it (`scripts.ensure_admins`). Change the password by editing the source `.env`, re-running `make_env.py` and `push-env.sh`, and redeploying |
 | Field bot | `pulse-bot` (long polling); members are linked from Field > Team (a `t.me/...?start=` link) |
 | Scheduled jobs | systemd timers: news every 4 h, view refresh 07:30 IST, backup 03:00 IST (database + field media to Azure Blob) |
 | Images | `ghcr.io/replyre/election-monitor-{api,web,jobs,pulse}:<git sha>` |
 
 **Deploy.** Push to `prod-azure`; the *deploy* workflow runs CI, publishes the images and, once a
 reviewer approves the `azure-production` environment, runs `deploy/vm/deploy.sh <sha>` on the VM:
-core migrations, admin bootstrap, field migrations (as `pulse_app`), switch, health checks, and
+core migrations, admin account bootstrap, field migrations (as `pulse_app`), switch, health checks, and
 the field service's preflight. Any failure rolls back to the previous release.
 
-**Secrets** never go in git or GitHub: `python3 deploy/make_env.py <source .env> --hostname <domain>`
+**Secrets** never go in git or GitHub: `python3 deploy/make_env.py <source .env> --hostname learntt.space`
 writes `deploy/env/*.env`, and `deploy/vm/push-env.sh` installs them on the VM (root-only).
 
 **On the VM** (no SSH needed): `az vm run-command invoke -g giridih-prod -n giridih-vm

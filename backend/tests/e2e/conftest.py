@@ -351,10 +351,8 @@ def users(loaded_dataset, ids, db_url):
 
     os.environ["DATABASE_URL"] = db_url
     os.environ.setdefault("JWT_SECRET", "contract-test-secret-at-least-32-bytes-long")
-    os.environ.setdefault("AUTH_MODE", "password")
     os.environ.setdefault("APP_USERNAME", "contract-admin")
     os.environ.setdefault("APP_PASSWORD", "contract-admin-password-12")
-    os.environ.setdefault("ALLOW_MULTI_USER", "1")
     from common.config import get_settings
     from common.db import close_pools
 

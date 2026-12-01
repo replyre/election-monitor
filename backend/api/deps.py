@@ -106,8 +106,9 @@ class User:
 
     @property
     def sees_caste(self) -> bool:
-        # The caste module is hidden from block-level users (LLD 12).
-        return self.role in {"admin", "strategist"}
+        # The public and admin views show the same data; only block-level users, who
+        # are scoped to one block, do not see the community estimates (LLD 12).
+        return self.role in {"admin", "strategist", "public"}
 
 
 def hash_password(raw: str) -> str:
@@ -157,8 +158,8 @@ def make_token(user_id: int, role: str, ttl_minutes: int | None = None) -> str:
 
 
 # The site is public and read-only: a request without a token is this viewer.
-# It holds no role any route grants (require_role, ViewerUser), sees no caste
-# estimate, and every write route refuses it.
+# It reads everything the admin reads, but holds no role any write route grants
+# (require_role, ViewerUser, AdminUser), so every write refuses it.
 PUBLIC = User(user_id=0, name="Public", role="public", block_id=None, daily_token_budget=0)
 
 
@@ -220,6 +221,17 @@ def require_role(*allowed: str):
 
 AdminUser = Annotated[User, Depends(require_role("admin"))]
 StrategistUser = Annotated[User, Depends(require_role("admin", "strategist"))]
+
+
+def not_block(user: CurrentUser) -> User:
+    if user.role == "block":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This view needs one of: admin, strategist")
+    return user
+
+
+# The public, admins and strategists - everyone except a block-scoped account. For a view
+# that is whole-constituency by nature (the scenario calculator) and writes nothing.
+ReaderUser = Annotated[User, Depends(not_block)]
 
 
 def scoped_block_id(user: User) -> int | None:

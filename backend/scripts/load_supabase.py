@@ -138,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
         run([py, "-m", "ingest.modelled_overlay", "--ac", str(args.ac)], "modelled overlay")
 
     run([py, "-m", "analytics.refresh", "--blocking"], "refresh mviews")
-    run([py, "-m", "scripts.ensure_single_user"], "bootstrap single user")
+    run([py, "-m", "scripts.ensure_admins"], "bootstrap admin")
     log("done")
     return 0
 

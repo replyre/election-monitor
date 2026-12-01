@@ -40,6 +40,9 @@ VIEWS = [
     "mv_booth_priority",
     "mv_area_rollup",
     "mv_ac_summary",
+    # Reads caste_estimate, which analytics.caste_estimate rewrites; it was never in
+    # this list, so the local-caste page stayed empty after the estimates were loaded.
+    "mv_local_caste_vote",
 ]
 
 

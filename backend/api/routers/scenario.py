@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from analytics.scenario import ScenarioInput, jlkm_transfer_scenario, load_baseline, project
-from api.deps import CurrentAC, StrategistUser
+from api.deps import CurrentAC, ReaderUser
 from common.db import query, query_one
 
 router = APIRouter(prefix="/acs/{ac_number}", tags=["scenario"])
@@ -29,10 +29,9 @@ class ScenarioBody(BaseModel):
 
 
 @router.post("/scenario")
-def run_scenario(body: ScenarioBody, user: StrategistUser, ac: CurrentAC) -> dict:
+def run_scenario(body: ScenarioBody, user: ReaderUser, ac: CurrentAC) -> dict:
+    # Open to the public (it reads the loaded results and stores nothing), admins and strategists.
     block_id = body.block_id
-    if user.role == "block":
-        block_id = user.block_id
 
     booths = load_baseline(ac_id=ac.ac_id, area_id=body.area_id, block_id=block_id)
     if not booths:

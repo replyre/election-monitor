@@ -410,9 +410,9 @@ def step_refresh(py: str) -> None:
 
 
 def step_users(py: str) -> None:
-    """Bootstrap login users: single APP_USERNAME when set, else one user per role."""
-    if (os.environ.get("APP_USERNAME") or "").strip():
-        run([py, "-m", "scripts.ensure_single_user"], "ensure_single_user")
+    """Bootstrap login users: the ADMIN_USERNAME admin when set, else one user per role."""
+    if (os.environ.get("ADMIN_USERNAME") or "").strip():
+        run([py, "-m", "scripts.ensure_admins"], "ensure_admins")
         return
     import psycopg
 
@@ -618,7 +618,6 @@ def build_env(url: str) -> dict:
     env = {
         "DATABASE_URL": url,
         "JWT_SECRET": secret_file.read_text(encoding="utf-8").strip(),
-        "AUTH_MODE": "password",
         "CHAT_ENABLED": "false",
         "API_CORS_ORIGINS": "http://localhost:5173,http://127.0.0.1:5173",
         "RAW_DIR": str(STATE_DIR / "raw"),

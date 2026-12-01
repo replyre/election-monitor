@@ -65,3 +65,20 @@ def test_baseline_booths_are_not_duplicated_by_a_second_roll_link(conn, db_url, 
             refresh_views(cur)
     assert after == before
     close_pools()
+
+
+def test_the_public_can_run_a_scenario_and_it_stores_nothing(client, conn, ids):
+    """The public view has the same sections as the admin view, so the calculator is open
+    to anonymous callers. It is the one POST they may send, so prove it writes nothing."""
+    tables = [r["tablename"] for r in conn.execute(
+        "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'schema_migration'"
+    ).fetchall()]
+
+    def counts():
+        conn.rollback()
+        return {t: conn.execute(f'SELECT count(*) AS n FROM public."{t}"').fetchone()["n"] for t in tables}
+
+    before = counts()
+    response = client.post(f"/acs/{ids['ac_number']}/scenario", json={"draws": 20})
+    assert response.status_code == 200, response.text
+    assert counts() == before

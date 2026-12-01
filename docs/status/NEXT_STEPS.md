@@ -151,7 +151,7 @@ the LLD's "Open items" section. Don't change any code and don't restructure the 
 
 ## Step 3 — Deploy (done)
 
-Deployed to one Azure VM (South India, `giridih-prod`) behind Cloudflare Tunnel, with Postgres on
+Deployed to one Azure VM (South India, `giridih-prod`) served directly by Caddy (TLS) at learntt.space, with Postgres on
 Supabase. Everything is in `deploy/` (images, compose stack, VM scripts, Azure provisioning) and
 `.github/workflows/` (CI and the gated deploy). Operating it: `docs/operations/RUN.md`.
 
