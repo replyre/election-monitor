@@ -17,7 +17,9 @@ WORKDIR /app
 
 # pg_dump must be at least the server's major version (Supabase runs 17), and
 # bookworm ships 15, so the client comes from the PostgreSQL apt repository.
-RUN apt-get update && apt-get upgrade -y \
+# Rebuilt when OS_REFRESH changes (CI passes the date), so a cached layer never hides an OS security fix.
+ARG OS_REFRESH=unset
+RUN echo "os refresh ${OS_REFRESH}" && apt-get update && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends libpq5 curl ca-certificates gnupg \
     && install -d /usr/share/postgresql-common/pgdg \
     && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \

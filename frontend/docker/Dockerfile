@@ -19,7 +19,9 @@ RUN npm run build
 # images are rebuilt (CVE-2026-113425 was fixed here first). Runs as the
 # package's own unprivileged nginx user (uid 100).
 FROM alpine:3.24
-RUN apk upgrade --no-cache && apk add --no-cache nginx \
+# Rebuilt when OS_REFRESH changes (CI passes the date), so a cached layer never hides an OS security fix.
+ARG OS_REFRESH=unset
+RUN echo "os refresh ${OS_REFRESH}" && apk upgrade --no-cache && apk add --no-cache nginx \
     && rm -rf /etc/nginx/http.d /var/lib/nginx/html
 COPY frontend/docker/nginx-main.conf /etc/nginx/nginx.conf
 COPY frontend/docker/nginx.conf /etc/nginx/conf.d/default.conf

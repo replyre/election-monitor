@@ -24,7 +24,9 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends libpq5 \
+# Rebuilt when OS_REFRESH changes (CI passes the date), so a cached layer never hides an OS security fix.
+ARG OS_REFRESH=unset
+RUN echo "os refresh ${OS_REFRESH}" && apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends libpq5 \
     && rm -rf /var/lib/apt/lists/*
 
 RUN --mount=type=bind,from=build,source=/wheels,target=/wheels \
