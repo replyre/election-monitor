@@ -9,7 +9,13 @@
 	admin off
 }
 
+# Caddy answers only for the hostnames below: a scan of the bare IP, or a request with any
+# other Host header, gets no response, so the address reveals nothing about what runs behind it.
+
 {$SITE_HOST} {
+	request_body {
+		max_size 1MB
+	}
 	reverse_proxy web:8080 {
 		# Caddy overwrites X-Forwarded-For with the real client address; the web
 		# container trusts it only from this network.
