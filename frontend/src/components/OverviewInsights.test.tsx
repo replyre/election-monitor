@@ -28,13 +28,23 @@ describe('OverviewInsights', () => {
     expect(new Set(names).size).toBe(names.length)
   })
 
-  it('shows the latest news from the `rows` the API returns', async () => {
+  it("shows today's main points when the briefing exists", async () => {
+    mockServer()
+    renderWithProviders(<OverviewInsights ac={fakeAc(32)} seesCaste />)
+    expect(await screen.findByText("Today's main points")).toBeInTheDocument()
+    expect(screen.getByText('Drinking-water crisis in four Parasnath villages')).toBeInTheDocument()
+  })
+
+  it('without a briefing, shows the latest news from the `rows` the API returns', async () => {
     mockServer({
       '/acs/32/news': { body: { rows: [{ news_id: 1, title: 'Road opened in Giridih', source: 'Test',
         published: '2026-09-30', similarity: null }], count: 1, issues: [] } },
+      '/acs/32/news/brief': { body: { portion: 'area', last_crawled: null,
+        sections: [{ kind: 'ac', brief: null, stories: [] }] } },
     })
     renderWithProviders(<OverviewInsights ac={fakeAc(32)} seesCaste />)
     expect(await screen.findByText('Road opened in Giridih')).toBeInTheDocument()
+    expect(screen.getByText('Latest news')).toBeInTheDocument()
   })
 
   it('ranks the largest swings', async () => {

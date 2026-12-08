@@ -7,6 +7,7 @@ import {
 
 import type { DataHealth } from '../components/DataHealth'
 import DataStatus from '../components/DataStatus'
+import MediaPulse from '../components/MediaPulse'
 import OverviewInsights, { overviewInsightQueries } from '../components/OverviewInsights'
 import PartyChip from '../components/PartyChip'
 import { FixtureBanner, Missing, SourceLink, Value } from '../components/Provenance'
@@ -380,6 +381,8 @@ export default function Overview({ ac, isAdmin = false, seesCaste = false }: {
           with, from endpoints that already exist, and each links to the page
           that answers it properly. */}
       <OverviewInsights ac={ac} seesCaste={seesCaste} />
+
+      <MediaPulse ac={ac} />
 
       {/* Every contest, loaded or not, so absence is visible per election. */}
       <section className="card overflow-x-auto px-0 py-0">

@@ -20,6 +20,28 @@ def _news_crawl() -> dict:
 
     stats = crawl()
     stats["rules_labelled"] = label_rules()["labelled"]
+    # Then the LLM, if one is configured: better labels for what a reader will
+    # see, and the briefings. Neither may fail the crawl - without them the
+    # keyword labels and the plain list still stand.
+    try:
+        from news.label_llm import run as label_llm
+
+        llm_stats = label_llm()
+        stats["llm_labelled"] = llm_stats["labelled"]
+        stats["llm_requests"] = llm_stats["requests"]
+        if llm_stats["stopped"]:
+            stats["llm_stopped"] = llm_stats["stopped"]
+    except Exception as exc:
+        stats["llm_error"] = str(exc)[:200]
+    try:
+        from news.brief import run as build_briefs
+
+        brief_stats = build_briefs()
+        stats["briefs_built"] = brief_stats.get("built", 0)
+        if brief_stats["stopped"]:
+            stats["briefs_stopped"] = brief_stats["stopped"]
+    except Exception as exc:
+        stats["brief_error"] = str(exc)[:200]
     return stats
 
 

@@ -1125,6 +1125,56 @@ function getFixture(clean: string, params: URLSearchParams): unknown | undefined
         ],
         fixture: FIXTURE_BANNER,
       }
+    case rest === '/news/brief': {
+      // Illustrative briefings over the fixture headlines, not generated text.
+      const story = (id: number, title: string, scope: string, extra: object = {}) => ({
+        news_id: id, published: '2026-09-28', source: 'Prabhat Khabar', title,
+        summary_hi: null, summary_en: null, issues: ['other'], parties: [], persons: [],
+        sentiment: null, sentiment_by_party: null, area_ids: [], ac_ids: [], scope,
+        relevance: 0.6, label_method: 'llm', url: `https://example.invalid/${id}`, ...extra })
+      const point = (hi: string, en: string, ids: number[], titles: string[], topic = 'other') => ({
+        headline_hi: hi, headline_en: en, why_hi: '', why_en: '', topic, news_ids: ids,
+        sources: ids.map((id, i) => ({ news_id: id, title: titles[i], url: `https://example.invalid/${id}`,
+                                       source: 'Prabhat Khabar', published: '2026-09-28' })) })
+      const brief = (points: object[]) => ({
+        brief_id: 1, generated_at: '2026-09-30T08:00:00+05:30', window_from: '2026-09-27',
+        window_to: '2026-09-30', points, item_count: points.length * 2, model: 'fixture:fixture' })
+      if (params.get('portion') === 'national') {
+        return {
+          portion: 'national', last_crawled: '2026-09-30T08:00:00+05:30',
+          sections: [{ kind: 'national',
+            brief: brief([point('संसद में महिला आरक्षण विधेयक पर बहस', "Lok Sabha debates the women's reservation bill",
+                                [21], ["Lok Sabha debates women's reservation bill"], 'parliament')]),
+            stories: [story(21, "Lok Sabha debates women's reservation bill", 'national',
+                            { summary_en: 'The bill was debated for six hours.' })] }],
+          fixture: FIXTURE_BANNER,
+        }
+      }
+      return {
+        portion: 'area', last_crawled: '2026-09-30T08:00:00+05:30',
+        sections: acNumber !== 32
+          ? [{ kind: 'ac', brief: null, stories: [] }, { kind: 'state', brief: null, stories: [] }]
+          : [
+            { kind: 'ac',
+              brief: brief([
+                point('पारसनाथ के चार गांवों में पेयजल संकट', 'Drinking-water crisis in four Parasnath villages',
+                      [1], ['पारसनाथ में जलापूर्ति को लेकर प्रदर्शन'], 'water'),
+                point('उपचुनाव से पहले JLKM की पदयात्रा', 'JLKM padyatra ahead of the by-election',
+                      [2], ['गिरिडीह उपचुनाव: JLKM की पदयात्रा, झामुमो ने बैठक की'], 'election'),
+              ]),
+              stories: [
+                story(1, 'पारसनाथ में जलापूर्ति को लेकर प्रदर्शन', 'ac',
+                      { summary_en: 'Protest over stalled drinking-water supply.', issues: ['water'] }),
+                story(2, 'गिरिडीह उपचुनाव: JLKM की पदयात्रा, झामुमो ने बैठक की', 'ac',
+                      { parties: ['JLKM', 'JMM'], label_method: 'rules' }),
+              ] },
+            { kind: 'state', brief: null,
+              stories: [story(4, 'एसआईआर के विरोध में रांची में भाजपा और कांग्रेस आमने-सामने', 'state',
+                              { parties: ['BJP', 'INC'] })] },
+          ],
+        fixture: FIXTURE_BANNER,
+      }
+    }
     case rest === '/news/issues':
       return {
         since: '2026-08-31',

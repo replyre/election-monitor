@@ -51,7 +51,13 @@ interface NewsItem {
   url?: string | null
 }
 
+interface BriefPoint { headline_hi: string; headline_en: string }
+interface BriefData {
+  sections: Array<{ kind: string; brief: { points: BriefPoint[] } | null }>
+}
+
 const TOP_N = 10
+const TODAY_POINTS = 3
 
 /** A section with a heading and a link to the page that owns it. */
 function Panel({
@@ -135,6 +141,12 @@ export function overviewInsightQueries(ac: AcState, seesCaste: boolean) {
         ac.path('/news?include_unlabelled=true&limit=5')),
       enabled: ac.acNumber !== null,
     },
+    // The News page's own key, so opening News after the overview is instant.
+    {
+      queryKey: ['news-brief', ac.acNumber, 'area'],
+      queryFn: () => api.get<BriefData>(ac.path('/news/brief?portion=area')),
+      enabled: ac.acNumber !== null,
+    },
   ] as const
 }
 
@@ -144,7 +156,7 @@ export default function OverviewInsights(
   const { t, i18n } = useTranslation()
   const hi = i18n.language === 'hi'
 
-  const [booths, caste, news] = useQueries({ queries: overviewInsightQueries(ac, seesCaste) })
+  const [booths, caste, news, brief] = useQueries({ queries: overviewInsightQueries(ac, seesCaste) })
 
   const features = booths.data?.features ?? []
 
@@ -191,6 +203,9 @@ export default function OverviewInsights(
   }, [caste.data])
 
   const items = (news.data?.rows ?? []).slice(0, 5)
+  // The briefing's first points when one exists; the latest headlines when not.
+  const points = ((brief.data as BriefData | undefined)?.sections
+    .find((s) => s.kind === 'ac')?.brief?.points ?? []).slice(0, TODAY_POINTS)
 
   const loading = booths.isLoading
   const noBooths = !loading && features.length === 0
@@ -281,8 +296,22 @@ export default function OverviewInsights(
         </Panel>
       )}
 
-      <Panel title={t('insights.news')} to="/news" linkLabel={t('insights.allNews')}>
-        {items.length === 0
+      <Panel title={points.length ? t('insights.todayPoints') : t('insights.news')}
+             to="/news" linkLabel={t('insights.allNews')}>
+        {points.length > 0 ? (
+          <ol className="space-y-1.5 text-xs">
+            {points.map((p, i) => (
+              <li key={i} className="flex gap-2">
+                <span className="tnum w-4 shrink-0 font-semibold" style={{ color: 'var(--div-a3)' }}>
+                  {i + 1}
+                </span>
+                <span className="min-w-0 flex-1 font-medium leading-snug">
+                  {hi ? p.headline_hi || p.headline_en : p.headline_en || p.headline_hi}
+                </span>
+              </li>
+            ))}
+          </ol>
+        ) : items.length === 0
           ? <Missing reason={t('insights.noNews')} />
           : (
             <ul className="divide-y text-2xs" style={{ borderColor: 'var(--gridline)' }}>

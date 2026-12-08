@@ -73,6 +73,40 @@ DOC_KINDS = (
 )
 
 
+# Default model per provider when NEWS_LLM_MODEL is unset. Grok has none: pick
+# the model deliberately when the paid key arrives.
+NEWS_LLM_DEFAULT_MODEL = {"gemini": "gemini-3.5-flash-lite", "grok": "grok-4.20-0309-non-reasoning", "openai_compat": ""}
+NEWS_LLM_KEY_VARS = {
+    # Linux env names are case-sensitive; backend/.env spells this one
+    # Gemini_API_KEY.
+    "gemini": ("GEMINI_API_KEY", "Gemini_API_KEY", "GOOGLE_API_KEY"),
+    "grok": ("XAI_API_KEY", "GROK_API_KEY", "Grok_API_KEY"),
+    "openai_compat": (),
+}
+
+
+def _news_llm_settings() -> dict:
+    """Which LLM the news jobs use. NEWS_LLM_PROVIDER picks one; unset, the
+    first provider with a key wins, and with no key it is "off"."""
+    provider = _env("NEWS_LLM_PROVIDER").lower()
+    if not provider:
+        provider = next((p for p, names in NEWS_LLM_KEY_VARS.items()
+                         if any(_env(n) for n in names)), "off")
+    key = _env("NEWS_LLM_API_KEY") or next(
+        (_env(n) for n in NEWS_LLM_KEY_VARS.get(provider, ()) if _env(n)), "")
+    return {
+        "news_llm_provider": provider,
+        "news_llm_model": _env("NEWS_LLM_MODEL") or NEWS_LLM_DEFAULT_MODEL.get(provider, ""),
+        "news_llm_api_key": key,
+        "news_llm_base_url": _env("NEWS_LLM_BASE_URL").rstrip("/"),
+        "news_llm_daily_cap": _env_int("NEWS_LLM_DAILY_CAP", 150),
+        "news_llm_batch_size": max(1, _env_int("NEWS_LLM_BATCH_SIZE", 25)),
+        "news_llm_pause_seconds": _env_float("NEWS_LLM_PAUSE_SECONDS", 5.0),
+        "news_llm_timeout": _env_int("NEWS_LLM_TIMEOUT", 60),
+        "news_brief_min_relevance": _env_float("NEWS_BRIEF_MIN_RELEVANCE", 0.4),
+    }
+
+
 def _env_storage_by_kind() -> dict[str, str]:
     """STORAGE_BACKEND_FORM20=s3, STORAGE_BACKEND_ROLL_MOTHER=local, and so on.
 
@@ -196,6 +230,19 @@ class Settings:
     news_timeout: int = 20
     news_max_items: int = 300
 
+    # News LLM (news/llm.py): labels and briefings. Provider-neutral - which
+    # service, model and key are settings, so moving from a free test key to a
+    # paid one is an env change. "off" leaves the keyword labels in place.
+    news_llm_provider: str = "off"  # gemini | grok | openai_compat | off
+    news_llm_model: str = ""
+    news_llm_api_key: str = ""
+    news_llm_base_url: str = ""
+    news_llm_daily_cap: int = 150
+    news_llm_batch_size: int = 25
+    news_llm_pause_seconds: float = 5.0
+    news_llm_timeout: int = 60
+    news_brief_min_relevance: float = 0.4
+
     # Ops
     log_level: str = "INFO"
     prompt_retention_days: int = 7
@@ -271,6 +318,7 @@ def get_settings() -> Settings:
         news_user_agent=_env("NEWS_USER_AGENT", "giridih-monitor/1.0"),
         news_timeout=_env_int("NEWS_CRAWL_TIMEOUT", 20),
         news_max_items=_env_int("NEWS_MAX_ITEMS_PER_RUN", 300),
+        **_news_llm_settings(),
         log_level=_env("LOG_LEVEL", "INFO"),
         prompt_retention_days=_env_int("PROMPT_RETENTION_DAYS", 7),
         backup_retention_days=_env_int("BACKUP_RETENTION_DAYS", 14),

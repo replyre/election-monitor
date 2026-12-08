@@ -20,7 +20,7 @@ import { fakeAc, renderWithProviders } from '../../test/render'
  */
 const PAGES: Array<[string, ComponentType<{ ac: AcState }>, RegExp]> = [
   ['Results', Results, /^\/acs\/(\d+)\/results\/[^/]+\/booths/],
-  ['News', News, /^\/acs\/(\d+)\/news(\?|$)/],
+  ['News', News, /^\/acs\/(\d+)\/news\/brief(\?|$)/],
   ['Voters', Voters, /^\/acs\/(\d+)\/rolls\/changes/],
   ['LocalPolls', LocalPolls, /^\/acs\/(\d+)\/local-results/],
   ['Caste', Caste, /^\/acs\/(\d+)\/caste(\?|$)/],

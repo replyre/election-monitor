@@ -615,11 +615,13 @@ def load_news_sources() -> int:
     with cursor() as cur:
         for r in rows:
             cur.execute(
-                "INSERT INTO news_source (name, kind, url, lang, is_active) "
-                "VALUES (%s, %s, %s, %s, %s) "
+                "INSERT INTO news_source (name, kind, url, lang, is_active, category) "
+                "VALUES (%s, %s, %s, %s, %s, %s) "
                 "ON CONFLICT (name) DO UPDATE SET url = EXCLUDED.url, kind = EXCLUDED.kind, "
-                "lang = EXCLUDED.lang, is_active = EXCLUDED.is_active",
-                (r["name"], r["kind"], r["url"], r["lang"], _bool(r.get("is_active"))),
+                "lang = EXCLUDED.lang, is_active = EXCLUDED.is_active, "
+                "category = EXCLUDED.category",
+                (r["name"], r["kind"], r["url"], r["lang"], _bool(r.get("is_active")),
+                 r.get("category") or "state"),
             )
     return len(rows)
 
