@@ -1,4 +1,4 @@
-"""News crawler (LLD 6.1). Runs every 4 hours.
+"""News crawler (LLD 6.1). Runs every 3 hours.
 
 **What is kept.** Two kinds of item:
 
@@ -7,7 +7,9 @@
   local news is kept whether or not it is political, at a low relevance when it
   is not;
 * Jharkhand *political* news (an election, a party, a legislator) that names no
-  constituency - the by-election is fought by state parties over state issues.
+  constituency - the by-election is fought by state parties over state issues;
+* from sources whose `category` is 'national', national political news -
+  Parliament above all - with no Jharkhand requirement (scope 'national').
 
 What a state feed carries beyond that - crime, weather and sport elsewhere in
 Jharkhand - is dropped, since every item kept is one a reader scrolls past and,
@@ -34,7 +36,7 @@ import re
 import sys
 import time
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from common.config import get_settings
@@ -62,6 +64,18 @@ POLITICAL_TERMS = [
     "assembly", "chief minister", "minister", "alliance", "nomination", "sir",
     "electoral roll", "ceo jharkhand",
 ]
+
+# What makes an item from a national source worth keeping: Parliament and its
+# business, on top of POLITICAL_TERMS and the party names.
+NATIONAL_TERMS = [
+    "लोकसभा", "राज्यसभा", "संसद", "सांसद", "विधेयक", "शून्यकाल", "प्रश्नकाल", "सदन",
+    "lok sabha", "rajya sabha", "parliament", "parliamentary", "bill", "bills",
+    "zero hour", "question hour", "speaker", "opposition", "house", "session",
+]
+
+# An item older than this when it is first seen is not news: Google returns
+# years-old matches for a search with no time window.
+MAX_AGE_DAYS = 30
 
 # Bodies that hold elections of their own. "झारखंड चैंबर चुनाव" (the chamber of
 # commerce) and "हॉकी झारखंड के चुनाव" were the first false positives the live
@@ -113,6 +127,25 @@ class Matchers:
     ac_terms: dict[int, list[str]] = field(default_factory=dict)
 
 
+def classify_national(title: str, summary: str, m: Matchers) -> Verdict:
+    """An item from a national source. One that names our places is handled
+    exactly as `classify` would (scope 'ac'); otherwise it is kept as national
+    news when it is about Parliament or national politics."""
+    local = classify(title, summary, m)
+    if local.ac_ids:
+        return local
+    text = fold(f"{title} {summary}")
+    parliament = [t for t in _terms(NATIONAL_TERMS) if has_term(text, t)]
+    political = [t for t in m.political if has_term(text, t)]
+    parties = sorted(p for p, terms in m.parties.items() if any(has_term(text, t) for t in terms))
+    keep = bool(parliament or political or parties)
+    relevance = 0.0
+    if keep:
+        relevance = 0.3 + (0.3 if parliament else 0) + (0.1 if political else 0)             + (0.1 if parties else 0)
+    matched = sorted(set(parliament + political + [f"party:{p}" for p in parties]))
+    return Verdict(keep, [], parties, matched, round(min(relevance, 1.0), 2), national=True)
+
+
 @dataclass
 class Verdict:
     keep: bool
@@ -120,10 +153,13 @@ class Verdict:
     parties: list[str]
     matched: list[str]
     relevance: float
+    national: bool = False
 
     @property
     def scope(self) -> str:
-        return "ac" if self.ac_ids else "state"
+        if self.ac_ids:
+            return "ac"
+        return "national" if self.national else "state"
 
 
 def _terms(values) -> list[str]:
@@ -297,10 +333,15 @@ def fetch_feed(url: str, timeout: int, user_agent: str) -> list[dict[str, Any]]:
 def crawl(limit: int | None = None, pause: float = 1.0) -> dict:
     settings = get_settings()
     matchers = build_matchers()
-    sources = query("SELECT source_id, name, url, kind, lang FROM news_source WHERE is_active "
-                    "ORDER BY source_id")
+    # Local feeds first, national last: the per-run budget is shared, and the
+    # reader's own area must never be the part that runs out.
+    sources = query("SELECT source_id, name, url, kind, lang, category FROM news_source "
+                    "WHERE is_active ORDER BY CASE category WHEN 'local' THEN 0 "
+                    "WHEN 'state' THEN 1 ELSE 2 END, source_id")
     stats = {"sources": len(sources), "fetched": 0, "relevant": 0, "inserted": 0,
-             "duplicates": 0, "failed_sources": 0, "ac_tagged": 0}
+             "duplicates": 0, "failed_sources": 0, "ac_tagged": 0, "national": 0,
+             "too_old": 0}
+    oldest = date.today() - timedelta(days=MAX_AGE_DAYS)
     per_ac: dict[int, int] = {}
     budget = limit or settings.news_max_items
 
@@ -330,7 +371,11 @@ def crawl(limit: int | None = None, pause: float = 1.0) -> dict:
                 break
             if not item["url"] or not item["title"]:
                 continue
-            verdict = classify(item["title"], item["summary"], matchers)
+            if item["published"] and item["published"] < oldest:
+                stats["too_old"] += 1
+                continue
+            judge = classify_national if source.get("category") == "national" else classify
+            verdict = judge(item["title"], item["summary"], matchers)
             if not verdict.keep:
                 continue
             stats["relevant"] += 1
@@ -353,6 +398,8 @@ def crawl(limit: int | None = None, pause: float = 1.0) -> dict:
                 existing.append((row["news_id"], to_signed_64(h)))
                 if verdict.ac_ids:
                     stats["ac_tagged"] += 1
+                elif verdict.national:
+                    stats["national"] += 1
                 for ac_id in verdict.ac_ids:
                     per_ac[ac_id] = per_ac.get(ac_id, 0) + 1
             else:
@@ -370,8 +417,9 @@ def main(argv: list[str] | None = None) -> int:
         job.set(**{k: v for k, v in stats.items() if k != "per_ac"})
         job.log_line(
             f"{stats['sources']} source(s), {stats['fetched']} item(s) seen, "
-            f"{stats['relevant']} Jharkhand-political, {stats['inserted']} new "
-            f"({stats['ac_tagged']} tagged to a constituency), "
+            f"{stats['relevant']} kept, {stats['inserted']} new "
+            f"({stats['ac_tagged']} tagged to a constituency, {stats['national']} national), "
+            f"{stats['too_old']} too old, "
             f"{stats['duplicates']} duplicate, {stats['failed_sources']} source(s) failed"
         )
     return 0

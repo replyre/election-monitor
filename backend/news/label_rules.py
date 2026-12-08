@@ -297,7 +297,7 @@ def run(relabel: bool = False, limit: int | None = None) -> dict:
     rules = build_rules()
     where = ("label_method = 'rules' OR labelled_at IS NULL" if relabel
              else "labelled_at IS NULL")
-    rows = query(f"SELECT news_id, title, body, ac_ids FROM news_item "
+    rows = query(f"SELECT news_id, title, body, ac_ids, scope, relevance FROM news_item "
                  f"WHERE ({where}) AND label_method IS DISTINCT FROM 'llm' "
                  f"ORDER BY news_id" + (" LIMIT %s" if limit else ""),
                  (limit,) if limit else None)
@@ -306,6 +306,13 @@ def run(relabel: bool = False, limit: int | None = None) -> dict:
     issue_counts: Counter = Counter()
     for row in rows:
         lab = label(row["title"] or "", row["body"] or "", rules, row["ac_ids"])
+        scope, relevance = lab.scope, lab.relevance
+        if row.get("scope") == "national" and not lab.ac_ids:
+            # From a national source (Parliament, national politics): these
+            # rules score by our places, which a national story never names,
+            # so the crawler's scope and score stand.
+            scope = "national"
+            relevance = max(relevance, row.get("relevance") or 0.0)
         query_one(
             "UPDATE news_item SET parties = %s, issues = %s, persons = %s, area_ids = %s, "
             "area_names_raw = %s, ac_ids = %s, scope = %s, relevance = %s, "
@@ -313,7 +320,7 @@ def run(relabel: bool = False, limit: int | None = None) -> dict:
             "labelled_by = %s, labelled_at = now() "
             "WHERE news_id = %s AND label_method IS DISTINCT FROM 'llm' RETURNING news_id",
             (lab.parties, lab.issues, lab.persons, lab.area_ids, lab.area_names, lab.ac_ids,
-             lab.scope, lab.relevance, LABELLED_BY, row["news_id"]),
+             scope, relevance, LABELLED_BY, row["news_id"]),
         )
         stats["labelled"] += 1
         stats["with_party"] += bool(lab.parties)

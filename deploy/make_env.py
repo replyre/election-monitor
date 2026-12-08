@@ -69,6 +69,25 @@ def as_role(url: str, role: str, password: str) -> str:
     return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
 
 
+# The news LLM (backend/news/llm.py) runs in the jobs container only. Keys go
+# under their canonical names: the local .env spells Gemini's "Gemini_API_KEY",
+# and env names are case-sensitive on Linux.
+NEWS_LLM_VARS = ("NEWS_LLM_PROVIDER", "NEWS_LLM_MODEL", "NEWS_LLM_API_KEY", "NEWS_LLM_BASE_URL",
+                 "NEWS_LLM_DAILY_CAP", "NEWS_LLM_BATCH_SIZE", "NEWS_LLM_PAUSE_SECONDS",
+                 "NEWS_BRIEF_MIN_RELEVANCE")
+
+
+def news_llm_env(src: dict[str, str]) -> dict[str, str]:
+    out = {k: src[k] for k in NEWS_LLM_VARS if src.get(k)}
+    gemini = src.get("GEMINI_API_KEY") or src.get("Gemini_API_KEY")
+    if gemini:
+        out["GEMINI_API_KEY"] = gemini
+    grok = src.get("XAI_API_KEY") or src.get("GROK_API_KEY") or src.get("Grok_API_KEY")
+    if grok:
+        out["XAI_API_KEY"] = grok
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("source", type=Path)
@@ -125,6 +144,7 @@ def main() -> int:
         "BACKUP_RETENTION_DAYS": "14",
         "RAW_DIR": "/tmp/raw",
         "OCR_DIR": "/tmp/ocr",
+        **news_llm_env(src),
     })
     if all(src.get(k) for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_USERNAME", "TELEGRAM_WEBHOOK_SECRET")):
         write(args.out / "pulse.env", {

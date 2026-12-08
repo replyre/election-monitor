@@ -257,3 +257,58 @@ def test_poll_dates_are_seeded_only_where_verified(conn):
     assert str(dates[(32, "VS-2024")]) == "2024-11-20"
     assert str(dates[(32, "VS-2019")]) == "2019-12-16"
     assert dates[(65, "VS-2024")] is None   # sources disagree; never guessed
+
+
+# --- the two portions: /news/brief, and national items kept apart -------------
+
+@pytest.fixture
+def portions(conn):
+    """A Giridih item with a briefing citing it, a Jharkhand item and a national one."""
+    import json
+
+    with conn.cursor() as cur:
+        cur.execute("SELECT ac_id FROM ac WHERE ac_number = 32")
+        giridih = cur.fetchone()["ac_id"]
+        ids = {}
+        for key, scope, acs, rel in (("g", "ac", [giridih], 0.5), ("s", "state", [], 0.6),
+                                     ("n", "national", [], 0.7)):
+            cur.execute(
+                "INSERT INTO news_item (url, url_hash, title, published, labelled_at, scope, "
+                "ac_ids, relevance, label_method) VALUES (%s, %s, %s, current_date, now(), %s, "
+                "%s::INT[], %s, 'rules') RETURNING news_id",
+                (f"https://feed.test/p-{key}", f"test-hash-p-{key}", f"Portion item {key}",
+                 scope, acs, rel))
+            ids[key] = cur.fetchone()["news_id"]
+        cur.execute(
+            "INSERT INTO news_brief (portion, ac_id, window_from, window_to, points, item_count, "
+            "input_hash, model) VALUES ('ac', %s, current_date, current_date, %s, 1, 'h', 't:t')",
+            (giridih, json.dumps([{"headline_hi": "मुख्य", "headline_en": "Main", "why_hi": "",
+                                   "why_en": "", "news_ids": [ids["g"]]}])))
+    yield ids
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM news_brief WHERE input_hash = 'h'")
+        cur.execute("DELETE FROM news_item WHERE url LIKE 'https://feed.test/p-%'")
+
+
+def _get(client, tokens, path, **params):
+    return client.get(path, params=params,
+                      headers={"Authorization": f"Bearer {tokens['admin']}"}).json()
+
+
+def test_area_portion_has_the_briefing_with_its_sources(portions, client, tokens):
+    body = _get(client, tokens, "/acs/32/news/brief", portion="area")
+    ac, state = body["sections"]
+    assert ac["kind"] == "ac" and state["kind"] == "state"
+    assert ac["brief"]["points"][0]["sources"][0]["title"] == "Portion item g"
+    assert "Portion item g" in {s["title"] for s in ac["stories"]}
+    assert "Portion item s" in {s["title"] for s in state["stories"]}
+    assert state["brief"] is None  # none built: the page shows the stories alone
+
+
+def test_national_items_stay_out_of_the_jharkhand_views(portions, client, tokens):
+    national = _get(client, tokens, "/acs/32/news/brief", portion="national")
+    assert {s["title"] for s in national["sections"][0]["stories"]} >= {"Portion item n"}
+    state = {r["title"] for r in _get(client, tokens, "/acs/32/news", scope="state")["rows"]}
+    assert "Portion item s" in state and "Portion item n" not in state
+    only = {r["title"] for r in _get(client, tokens, "/acs/32/news", scope="national")["rows"]}
+    assert only == {"Portion item n"}
