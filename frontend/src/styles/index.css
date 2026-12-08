@@ -149,3 +149,15 @@
     border: 1px solid CanvasText;
   }
 }
+
+/* News reading text. Devanagari has tall ascenders and descenders (matras), so
+   Hindi gets more line height than Latin - 1.8 per India's UX4G design system;
+   rem sizes so a reader's own font-size setting still applies. */
+.news-copy { line-height: 1.55; }
+.news-copy:lang(hi) { line-height: 1.8; }
+.news-headline { font-size: 1.25rem; line-height: 1.4; letter-spacing: -0.01em; }
+.news-headline:lang(hi) { line-height: 1.6; letter-spacing: 0; }
+/* Body text on the News page: 17px on a phone, where it is read at arm's length. */
+.news-body { font-size: 1.0625rem; }
+.news-meta { font-size: 0.875rem; }
+.news-action { font-size: 0.9375rem; }

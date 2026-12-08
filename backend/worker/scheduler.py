@@ -6,7 +6,7 @@ and there is nothing here that needs a DAG.
 
 Schedule (Asia/Kolkata):
 
-    news.crawl                every 4 hours  (then news.label_rules)
+    news.crawl                every 3 hours  (then label_rules, label_llm, brief)
     news.label_batch          01:00
     news.label_collect        07:00  (then news.embed)
     ceo.check_new_supplement  06:00
@@ -38,7 +38,7 @@ log = get_logger(__name__)
 
 SCHEDULE = [
     # (job name, cron kwargs)
-    ("news.crawl", {"hour": "*/4", "minute": 0}),
+    ("news.crawl", {"hour": "*/3", "minute": 0}),
     ("news.label_batch", {"hour": 1, "minute": 0}),
     ("news.label_collect", {"hour": 7, "minute": 0}),
     ("news.embed", {"hour": 7, "minute": 15}),

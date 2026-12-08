@@ -71,13 +71,21 @@ def _places(ac) -> list[dict]:
     return [{**p, "terms": sorted(p["terms"])} for p in places.values()]
 
 
+# National items (Parliament, national politics) live apart from the
+# Jharkhand views; NULL scope is an item from before scopes existed.
+_NOT_NATIONAL = "scope IS DISTINCT FROM 'national'"
+
+
 def _scope_clause(scope: str, ac_id: int) -> tuple[str, list]:
     """'ac': items tagged to this constituency. 'state': all the Jharkhand news
     the crawler kept, tagged or not - the by-election is fought by state parties
-    over state issues, and that coverage names no seat."""
+    over state issues, and that coverage names no seat. 'national': Parliament
+    and national politics."""
     if scope == "ac":
         return "ac_ids @> ARRAY[%s]::INT[]", [ac_id]
-    return "TRUE", []
+    if scope == "national":
+        return "scope = 'national'", []
+    return _NOT_NATIONAL, []
 
 
 @router.get("/news")
@@ -86,7 +94,7 @@ def news_list(user: CurrentUser, ac: CurrentAC, q: str | None = None,
               days: int | None = Query(None, ge=1, le=3650),
               issue: str | None = None, party: str | None = None,
               area_id: int | None = None, place: str | None = None,
-              scope: Literal["ac", "state"] = "ac",
+              scope: Literal["ac", "state", "national"] = "ac",
               sort: Literal["date", "relevance"] = "date",
               include_unlabelled: bool = False,
               limit: int = Query(50, ge=1, le=200)) -> dict:
@@ -170,7 +178,7 @@ def news_list(user: CurrentUser, ac: CurrentAC, q: str | None = None,
 @router.get("/news/summary")
 def news_summary(user: CurrentUser, ac: CurrentAC,
                  days: int = Query(30, ge=1, le=365),
-                 scope: Literal["ac", "state"] = "ac") -> dict:
+                 scope: Literal["ac", "state", "national"] = "ac") -> dict:
     """What the press has said in the last `days`: which parties it talks
     about, which issues, and the most relevant items.
 
@@ -287,6 +295,78 @@ def news_summary(user: CurrentUser, ac: CurrentAC,
     }
 
 
+# The list under each briefing: relevant first, recent only.
+_STORY_DAYS = 7
+_STORY_LIMIT = 30
+
+
+def _latest_brief(portion: str, ac_id: int | None) -> dict | None:
+    """The newest briefing of one kind, its points' sources resolved to
+    headlines and links so every point on the page can show where it came
+    from."""
+    brief = query_one(
+        "SELECT brief_id, portion, generated_at, window_from, window_to, points, item_count, "
+        "model FROM news_brief WHERE portion = %s AND ac_id IS NOT DISTINCT FROM %s "
+        "ORDER BY generated_at DESC LIMIT 1", (portion, ac_id))
+    if brief is None:
+        return None
+    ids = sorted({i for p in brief["points"] for i in p.get("news_ids", [])})
+    sources = {r["news_id"]: r for r in query(
+        "SELECT news_id, title, url, source, published FROM news_item "
+        "WHERE news_id = ANY(%s)", (ids,))} if ids else {}
+    for point in brief["points"]:
+        point["sources"] = [sources[i] for i in point.get("news_ids", []) if i in sources]
+    return brief
+
+
+def _stories(where: str, params: list, days: int = _STORY_DAYS,
+             limit: int = _STORY_LIMIT) -> list[dict]:
+    return query(
+        f"SELECT {_ITEM_COLUMNS} FROM news_item WHERE {where} AND labelled_at IS NOT NULL "
+        f"AND published >= %s "
+        f"ORDER BY published DESC NULLS LAST, relevance DESC NULLS LAST, news_id DESC LIMIT %s",
+        params + [date.today() - timedelta(days=days), limit])
+
+
+@router.get("/news/brief")
+def news_brief(user: CurrentUser, ac: CurrentAC,
+               portion: Literal["area", "national"] = "area") -> dict:
+    """The News page in two portions.
+
+    `area`: the briefing for this constituency and the Jharkhand-politics
+    briefing, with the stories under each. `national`: what was raised in
+    Parliament and the main national events, with their stories.
+
+    Briefings are written by news/brief.py when an LLM is configured. Without
+    one (or before the first run) `briefs` holds nulls and the page shows the
+    stories alone - every story is there either way, ranked by the keyword
+    labels.
+    """
+    if portion == "area":
+        got = parallel(
+            ac_brief=lambda: _latest_brief("ac", ac.ac_id),
+            state_brief=lambda: _latest_brief("state", None),
+            ac_stories=lambda: _stories("ac_ids @> ARRAY[%s]::INT[]", [ac.ac_id]),
+            state_stories=lambda: _stories(
+                "scope = 'state' AND COALESCE(relevance, 0) >= 0.4", [], days=3, limit=15),
+            crawled=lambda: query_one("SELECT MAX(last_ok_at) AS at FROM news_source"),
+        )
+        sections = [
+            {"kind": "ac", "brief": got["ac_brief"], "stories": got["ac_stories"]},
+            {"kind": "state", "brief": got["state_brief"], "stories": got["state_stories"]},
+        ]
+    else:
+        got = parallel(
+            brief=lambda: _latest_brief("national", None),
+            stories=lambda: _stories("scope = 'national' AND COALESCE(relevance, 0) >= 0.4",
+                                     [], days=3, limit=30),
+            crawled=lambda: query_one("SELECT MAX(last_ok_at) AS at FROM news_source"),
+        )
+        sections = [{"kind": "national", "brief": got["brief"], "stories": got["stories"]}]
+    return {"portion": portion, "sections": sections,
+            "last_crawled": (got["crawled"] or {}).get("at")}
+
+
 # Levels an area's news falls back through, narrowest first.
 AREA_NEWS_LEVELS = ("area", "block", "ac", "state")
 
@@ -349,7 +429,7 @@ def area_news(area_id: int, user: CurrentUser, ac: CurrentAC,
         "block": ("(area_ids && %s::INT[] OR matched_terms && %s::TEXT[])",
                   [block_areas, block_terms]),
         "ac": ("ac_ids @> ARRAY[%s]::INT[]", [ac.ac_id]),
-        "state": ("TRUE", []),
+        "state": (_NOT_NATIONAL, []),
     }
     base = "labelled_at IS NOT NULL AND published BETWEEN %s AND %s"
     base_params = [window["date_from"], window["date_to"]]

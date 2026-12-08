@@ -14,6 +14,7 @@ from news.crawl_rss import (
     STATE_TERMS,
     Matchers,
     classify,
+    classify_national,
     clean_title,
     has_term,
 )
@@ -103,3 +104,32 @@ def test_landmarks_tag_the_constituency():
 def test_google_news_title_suffix_is_removed():
     assert clean_title("गिरिडीह में बदलेगा गणित - Amar Ujala", "Amar Ujala") == "गिरिडीह में बदलेगा गणित"
     assert clean_title("A headline - with a dash", "Jagran") == "A headline - with a dash"
+
+
+# National sources (category 'national'): Parliament and national politics,
+# with no Jharkhand requirement.
+
+def test_lok_sabha_story_from_a_national_source_is_national():
+    v = classify_national("Parliament passes three Bills on women's reservation in Lok Sabha", "", M)
+    assert v.keep and v.scope == "national" and v.ac_ids == []
+    assert v.relevance >= 0.6
+
+
+def test_hindi_parliament_story_is_national():
+    v = classify_national("संसद के शीतकालीन सत्र में विपक्ष का हंगामा, लोकसभा स्थगित", "", M)
+    assert v.keep and v.scope == "national"
+
+
+def test_national_source_story_naming_our_place_goes_to_the_area():
+    v = classify_national("गिरिडीह सांसद ने लोकसभा में उठाया पेयजल का मुद्दा", "", M)
+    assert v.keep and v.scope == "ac" and v.ac_ids == [GIRIDIH]
+
+
+def test_non_political_national_story_is_dropped():
+    v = classify_national("Gold prices rise for third day in Mumbai", "", M)
+    assert not v.keep
+
+
+def test_the_same_story_from_a_state_source_is_still_dropped():
+    # Only national sources skip the Jharkhand filter.
+    assert not classify("Parliament passes three Bills in Lok Sabha", "", M).keep
