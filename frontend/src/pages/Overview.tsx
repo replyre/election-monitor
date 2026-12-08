@@ -11,6 +11,7 @@ import MediaPulse from '../components/MediaPulse'
 import OverviewInsights, { overviewInsightQueries } from '../components/OverviewInsights'
 import PartyChip from '../components/PartyChip'
 import { FixtureBanner, Missing, SourceLink, Value } from '../components/Provenance'
+import NewsFab from '../components/NewsFab'
 import StatTile from '../components/StatTile'
 import { Empty, ErrorState, Loading } from '../components/States'
 import type { AcState } from '../lib/ac'
@@ -150,7 +151,8 @@ export default function Overview({ ac, isAdmin = false, seesCaste = false }: {
   const baselineRow = data.elections.find((e) => e.is_baseline)
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-16">
+      <NewsFab />
       <FixtureBanner note={data.fixture} />
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h1 className="text-lg font-semibold">
